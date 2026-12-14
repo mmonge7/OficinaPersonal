@@ -178,7 +178,7 @@ function gymBlock() {
   const ult = `<div class="gcard"><h5>Últimos entrenos <small>${ent.length ? `${ent.length} en total` : ''}</small></h5>${lista || '<p class="hint">Aún no hay entrenos. Pulsa «Traer de Hevy».</p>'}</div>`;
 
   const h = g.hevy || {};
-  const est = !h.configurado ? 'Falta la clave de Hevy (HEVY_KEY) en el Worker' : h.error ? `Hevy: ${h.error}` : h.ultima ? `Hevy leído ${new Date(h.ultima).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (se lee solo cada mañana)${h.pendiente ? ' · quedan entrenos antiguos, pulsa otra vez' : ''}` : 'Hevy aún no se ha leído';
+  const est = !h.configurado ? 'Falta la clave de Hevy (HEVY_KEY) en el Worker' : h.error ? `Hevy: ${h.error}` : h.ultima ? `Hevy leído ${new Date(h.ultima).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (se actualiza al guardar un entreno y cada mañana)${h.pendiente ? ' · quedan entrenos antiguos, pulsa otra vez' : ''}` : 'Hevy aún no se ha leído';
   return `<div class="gym">${hoyCard}${semCard}${musCard}${proCard}${watch}${medCard}${ult}
     <div class="row"><button class="btn" id="gHevy" type="button">Traer de Hevy</button></div><p class="hint">${esc(gymMsg || est)}</p></div>`;
 }
