@@ -24,6 +24,11 @@ Web app instalable (PWA) en GitHub Pages, como Casa. Los datos **no van en el re
 dispositivo y, si lo configuras, se sincronizan con un Worker de Cloudflare propio ([guía](cloudflare/README.md)).
 La sala Home puede leer el menú y la compra de Casa con su mismo servidor y token.
 
+**Gym y deporte** (sala NutriFit) muestra tus entrenos de **Hevy** (el Worker los lee una vez al día con la API de
+Hevy Pro, o al pulsar *Traer de Hevy*) y tu actividad del **Apple Watch** (moverse, ejercicio, de pie, pasos), que manda
+un [Atajo de iOS](cloudflare/atajo-ios.md). Verás los anillos de hoy frente a tus objetivos, los últimos 7 días,
+entrenos y volumen de la semana, tus últimos entrenos y tus récords (1RM estimado).
+
 ## Publicar (una vez)
 
 GitHub → Settings → Pages → Source: **GitHub Actions**. Cada cambio en `app/` se publica solo en

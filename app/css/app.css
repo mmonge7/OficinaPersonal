@@ -53,7 +53,7 @@ li.ok .chk{background:var(--c)}li.ok .chk::after{content:"";width:6px;height:11p
 .day .col{width:100%;max-width:34px;flex:1;background:var(--tile);border:1px solid var(--line);border-radius:8px;display:flex;align-items:flex-end;overflow:hidden}
 .day .col i{display:block;width:100%;background:var(--blue)}
 .day.now{color:var(--ink);font-weight:800}.day.now .col{border-color:var(--blue)}
-dialog{border:0;padding:0;border-radius:20px;width:min(540px,94vw);max-height:88vh;background:var(--floor);color:var(--ink);box-shadow:0 20px 60px #0006}
+dialog{border:0;padding:0;border-radius:20px;width:min(600px,94vw);max-height:88vh;background:var(--floor);color:var(--ink);box-shadow:0 20px 60px #0006}
 dialog::backdrop{background:#0008}
 .dh{display:flex;gap:12px;align-items:center;padding:18px 18px 12px;border-bottom:4px solid var(--c)}
 .dh h4{margin:0;font-size:22px}.dh p{margin:0;color:var(--mute);font-size:14px}.dh>div{flex:1}
@@ -71,3 +71,24 @@ label.f input{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;b
 @media(max-width:980px){.r1,.r2,.r3,.r4,.r5,.r6,.r7{grid-column:span 6}.r0{grid-column:span 12;order:-1}}
 @media(max-width:640px){.plan{grid-template-columns:minmax(0,1fr)}.room{grid-column:1/-1!important}.low{grid-template-columns:minmax(0,1fr)}.items{grid-template-columns:repeat(2,minmax(0,1fr))}.today{width:100%}}
 @media(prefers-reduced-motion:reduce){.it{transition:none}.it:hover{transform:none}}
+/* Gym y deporte */
+.gym{display:grid;gap:12px}
+.gcard{background:var(--tile);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:10px}
+.gcard h5,h5.tsk{margin:0;font-size:16px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}.gcard h5 small{color:var(--mute);font-weight:400;font-size:13px}
+h5.tsk{margin-top:6px}
+.meter .mh{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin-bottom:4px}.meter .mh small{color:var(--mute);font-weight:400}
+.meter .bar{height:10px}.meter .bar i{background:var(--m)}
+.heat{display:grid;grid-template-columns:5.5em repeat(7,minmax(0,1fr));gap:4px;align-items:center;font-size:13px}
+.heat>b{text-align:center;color:var(--mute);font-weight:600}.heat>b.now{color:var(--ink)}
+.heat>i{height:22px;border-radius:6px;background:var(--line);position:relative;overflow:hidden}
+.heat>i::after{content:"";position:absolute;inset:0;background:var(--m);opacity:var(--a)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kpis div{display:grid}.kpis b{font-size:26px;font-weight:800;line-height:1.1}.kpis b small{font-size:14px;color:var(--mute);font-weight:600}.kpis span{font-size:13px;color:var(--mute)}
+em.up{color:var(--green);font-style:normal;font-weight:700}em.down{color:var(--red);font-style:normal;font-weight:700}
+.gym details{border-top:1px solid var(--line);padding-top:8px}.gym details:first-of-type{border-top:0;padding-top:0}
+.gym summary{cursor:pointer;display:grid;font-size:15px;list-style-position:outside}.gym summary span{color:var(--mute);font-size:13px}
+.gym details ul,.prs{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font-size:14px}
+.gym details li{display:flex;justify-content:space-between;gap:10px}.gym details li em{color:var(--mute);font-style:normal;white-space:nowrap}
+.prs{margin:0}.prs li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px}.prs b{text-align:right}.prs small{color:var(--mute);grid-column:1/-1;font-size:12px;margin-top:-2px}
+em.new{font-style:normal;font-size:11px;background:var(--green);color:#fff;border-radius:6px;padding:1px 6px;vertical-align:1px}
+.gobj{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.gobj .btn{grid-column:1/-1}
