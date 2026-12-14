@@ -9,6 +9,7 @@
  * Gym y deporte:
  *   GET  /api/gym                 → {entrenos, salud, objetivos, hevy}  (lo que pinta la sala)
  *   POST /api/gym/hevy            → trae ya de Hevy los entrenos nuevos (además de la lectura automática diaria)
+ *   POST /api/hevy/aviso          → lo llama Hevy al guardar un entreno (webhook); cabecera Authorization = APP_TOKEN
  *   PUT  /api/gym/objetivos {...} → guarda tus objetivos (kcal, ejercicio, pie, pasos, gymSemana)
  *   POST /api/salud {...}         → lo manda el Atajo de iOS con los datos del Apple Watch de un día:
  *                                   {fecha:"2026-12-14", kcal, ejercicio, pie, pasos, fc, peso}
@@ -30,7 +31,7 @@ const OBJ_DEF = { kcal: 500, ejercicio: 30, pie: 12, pasos: 10000, gymSemana: 3 
 const GYM_V = 2; // sube si cambia lo que se guarda de cada entreno: fuerza a releer todo el historial
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const cors = corsHeaders(request, env);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const reply = (code, data) => new Response(JSON.stringify(data), {
@@ -38,6 +39,13 @@ export default {
     });
     if (!env.APP_TOKEN || env.APP_TOKEN.length < 24) return reply(500, { error: 'Falta APP_TOKEN (mínimo 24 caracteres) en el Worker' });
     if (!env.OFICINA) return reply(500, { error: 'Falta el espacio KV OFICINA en el Worker' });
+    // Aviso de Hevy al guardar un entreno (hevy.com/settings?developer → URL + token de autorización = tu APP_TOKEN)
+    if (request.method === 'POST' && new URL(request.url).pathname.replace(/\/+$/, '') === '/api/hevy/aviso') {
+      const auth = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+      if (!safeEqual(auth, env.APP_TOKEN)) return reply(403, { error: 'Token no válido' });
+      if (env.HEVY_KEY) ctx.waitUntil(syncHevy(env).catch(() => {})); // Hevy pide responder en menos de 5 s
+      return reply(200, { ok: true });
+    }
     if (!safeEqual(request.headers.get('X-Oficina') || '', env.APP_TOKEN)) {
       await new Promise((r) => setTimeout(r, 500));
       return reply(403, { error: 'Token no válido' });
