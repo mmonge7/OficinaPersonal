@@ -36,6 +36,8 @@ según la versión de iOS):
   - `pie` (Número) → `pie`
   - `pasos` (Número) → `pasos`
   - `fc` (Número, opcional) → valor del paso 9
+  - `objKcal`, `objEjercicio`, `objPie` (Número): los objetivos de tus anillos en Apple, escritos a mano
+    (por ejemplo 630, 60 y 12). Atajos no puede leerlos; si los cambias en el reloj, cámbialos aquí.
 
 Pulsa ▶︎ para probarlo. La primera vez iOS te pedirá permiso para leer Salud y para conectar con tu Worker: acepta.
 Si todo va bien verás `{"ok":true,"dias":1}` y en la oficina, en *NutriFit → Gym y deporte*, los datos de hoy.

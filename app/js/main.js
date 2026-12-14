@@ -6,8 +6,21 @@ import * as G from './gym.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const of = (room, item) => S.live().filter((t) => t.room === room && (!item || t.item === item));
-let cur = null; let freq = 'diaria'; let casaInfo = null; let gymMsg = ''; let gymObj = false; const gymOpen = new Set();
+// Tareas «virtuales» que salen solas de tus datos: cerrar los anillos (diaria) y los entrenos de la semana (semanal)
+function virt() {
+  const g = G.gym; if (!g) return [];
+  const o = g.objetivos; const sal = g.salud || {}; const ent = g.entrenos || [];
+  const anillos = Object.entries(sal).filter(([, d]) => d.kcal >= o.kcal && d.ejercicio >= o.ejercicio && d.pie >= o.pie).map(([k]) => k);
+  const meta = G.plan(g)?.objetivo || o.gymSemana; const porSem = {};
+  for (const w of ent) { const k = weekKey(new Date(w.ini)); porSem[k] = (porSem[k] || 0) + 1; }
+  return [
+    { id: 'v-anillos', room: 'nut', item: 'gym', f: 'diaria', txt: 'Cerrar los 3 anillos', done: anillos, virt: true },
+    { id: 'v-gym', room: 'nut', item: 'gym', f: 'semanal', txt: `${meta} entrenos`, done: Object.keys(porSem).filter((k) => porSem[k] >= meta), virt: true },
+  ];
+}
+const all = () => [...S.live(), ...virt()];
+const of = (room, item) => all().filter((t) => t.room === room && (!item || t.item === item));
+let cur = null; let freq = 'diaria'; let casaInfo = null; let gymMsg = ''; const gymOpen = new Set();
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2500); }
 
@@ -42,7 +55,7 @@ function render() {
   const sy = $('sync'); sy.className = `sync ${S.status.state}`; sy.querySelector('span').textContent = S.status.msg;
   $('needs').innerHTML = ROOMS.filter((r) => r.id !== 'urg').map((r) => { const a = of(r.id); const p = pct(a); return `<div class="need" style="--c:${r.c}"><span>${r.t}</span><div class="bar"><i style="width:${p}%"></i></div><em>${a.length ? `${p}%` : '—'}</em></div>`; }).join('');
   // Hoy: rutinas diarias. Semana: rutinas diarias de los días ya pasados + objetivos semanales.
-  const daily = S.live().filter((t) => t.f === 'diaria'); const weekly = S.live().filter((t) => t.f === 'semanal');
+  const daily = all().filter((t) => t.f === 'diaria'); const weekly = all().filter((t) => t.f === 'semanal');
   const dn = daily.filter((t) => isDone(t)).length;
   ring('d', daily.length ? Math.round((100 * dn) / daily.length) : 0, daily.length ? `${dn} de ${daily.length} rutinas` : 'Sin rutinas');
   const mon = mondayOf(d); const days = [...Array(7)].map((_, i) => { const x = new Date(mon); x.setDate(mon.getDate() + i); return dayKey(x); });
@@ -66,50 +79,108 @@ function casaBlock(item) {
 }
 
 // ---------- Gym y deporte (Hevy + Apple Watch) ----------
-function gymResumen() { const s = G.semana(G.gym.entrenos || []); return `${s.n} de ${G.gym.objetivos.gymSemana} entrenos esta semana`; }
+function gymResumen() {
+  const g = G.gym; const p = G.plan(g); const hoy = dayKey();
+  const w = (g.entrenos || []).find((x) => G.dia(x) === hoy);
+  const s = G.semana(g.entrenos || []); const meta = p?.objetivo || g.objetivos.gymSemana;
+  return w ? `Hoy: ${esc(w.t)} ✓ · ${s.n}/${meta} sem.` : p?.toca ? `Toca: ${esc(p.toca.t)} · ${s.n}/${meta} sem.` : `${s.n} de ${meta} entrenos esta semana`;
+}
 
 function meter(lbl, v, meta, ud, c) {
   const p = meta ? Math.min(100, Math.round((100 * (v || 0)) / meta)) : 0;
   return `<div class="meter" style="--m:${c}"><div class="mh"><span>${lbl}</span><b>${v == null ? '—' : G.fmt(v, 0)}<small> / ${G.fmt(meta, 0)} ${ud}</small></b></div><div class="bar"><i style="width:${v == null ? 0 : p}%"></i></div></div>`;
 }
+const hace = (iso) => { if (!iso) return 'nunca hecha'; const d = Math.round((new Date(dayKey()) - new Date(dayKey(new Date(iso)))) / 864e5); return d === 0 ? 'hecha hoy' : d === 1 ? 'hecha ayer' : `hace ${d} días`; };
+function spark(w) {
+  const pts = w.map((v, i) => [i, v]).filter(([, v]) => v); if (pts.length < 2) return '<svg class="spk" viewBox="0 0 110 28" aria-hidden="true"></svg>';
+  const vs = pts.map(([, v]) => v); const lo = Math.min(...vs); const hi = Math.max(...vs); const y = (v) => 25 - (hi === lo ? 11 : ((v - lo) / (hi - lo)) * 22);
+  const d = pts.map(([i, v]) => `${(i * 10).toFixed(0)},${y(v).toFixed(1)}`).join(' '); const [li, lv] = pts[pts.length - 1];
+  return `<svg class="spk" viewBox="0 0 110 28" aria-hidden="true"><polyline points="${d}"/><circle cx="${li * 10}" cy="${y(lv).toFixed(1)}" r="2.6"/></svg>`;
+}
+const ESTADO = { sube: ['Subiendo', 'up'], estable: ['Estable', 'eq'], estancado: ['Estancado', 'down'], baja: ['Bajando', 'down'], nuevo: ['Nuevo', 'eq'] };
 
 function gymBlock() {
   const g = G.gym;
   if (!S.settings.servidor || !S.settings.token) return '<p class="hint">Configura el servidor de la oficina en Ajustes para ver aquí tus entrenos de Hevy y tu actividad del Apple Watch.</p>';
   if (!g) return `<p class="hint">${esc(gymMsg || 'Cargando tus datos de gym…')}</p>`;
-  const o = g.objetivos; const ent = g.entrenos || []; const sal = g.salud || {};
-  // Hoy (o el último día con datos del reloj)
-  const hoy = dayKey(); const diasSal = Object.keys(sal).sort(); const kDia = sal[hoy] ? hoy : diasSal[diasSal.length - 1];
-  const d = kDia ? sal[kDia] : {};
+  const o = g.objetivos; const ent = g.entrenos || []; const sal = g.salud || {}; const hoy = dayKey();
+  const P = G.plan(g); const meta = P?.objetivo || o.gymSemana; const sem = G.semana(ent);
+  const hecho = ent.find((w) => G.dia(w) === hoy);
+
+  // 1 · Qué toca hoy
+  let hoyCard;
+  if (!P) hoyCard = `<div class="gcard"><h5>Hoy</h5><p class="hint">Cuando crees rutinas en Hevy (mejor dentro de una carpeta), aquí verás cuál te toca y cuánto subir en cada ejercicio.</p></div>`;
+  else {
+    const r = P.toca;
+    const ejs = r.ej.map((e) => {
+      const ws = e.s.filter((x) => x[4] !== 'w'); const ini = ws[0]?.[2]; const fin = ws[0]?.[3]; const reps = ws[0]?.[1]; const kg = ws.find((x) => x[0])?.[0];
+      const obj = `${ws.length} × ${ini && fin ? `${ini}–${fin}` : reps || '?'}${kg ? ` · ${G.fmt(kg)} kg` : ''}`;
+      const c = G.consejo(e, ent);
+      return `<li><div><b>${esc(e.n)}</b><small>${obj}${e.rest ? ` · descanso ${Math.round(e.rest / 60 * 10) / 10} min` : ''}</small></div>${c ? `<em class="tip-${c.k}">${esc(c.txt)}</em>` : ''}</li>`;
+    }).join('');
+    hoyCard = `<div class="gcard hoy"><h5>${hecho ? `Hoy ya entrenaste: ${esc(hecho.t)} <span class="chip up">Hecho</span>` : 'Hoy te toca'} <small>${esc(P.carpeta)}</small></h5>
+      <div class="toca"><strong>${hecho ? `Próxima: ${esc(r.t)}` : esc(r.t)}</strong><span>${hace(P.ld[r.id])}</span></div>
+      <ul class="plan">${ejs}</ul>
+      <p class="hint">Rotación: ${P.lista.map((x) => `${esc(x.t)} (${hace(P.ld[x.id])})`).join(' · ')}</p></div>`;
+  }
+
+  // 2 · Semana
+  const lun = mondayOf(); const dias = [...Array(7)].map((_, i) => { const x = new Date(lun); x.setDate(lun.getDate() + i); return x; });
+  const anillo = (k) => { const d = sal[k]; return d && d.kcal >= o.kcal && d.ejercicio >= o.ejercicio && d.pie >= o.pie; };
+  const strip = dias.map((x, i) => { const k = dayKey(x); const ws = ent.filter((w) => G.dia(w) === k);
+    return `<div class="wd${k === hoy ? ' now' : ''}${k > hoy ? ' fut' : ''}"><b>${'LMXJVSD'[i]}</b><i class="${ws.length ? 'g' : ''}" title="${esc(ws.map((w) => w.t).join(', '))}">${ws.length ? esc(ws[0].t.slice(0, 3)) : ''}</i><i class="r${anillo(k) ? ' on' : ''}" title="Anillos ${anillo(k) ? 'cerrados' : 'sin cerrar'}"></i></div>`; }).join('');
+  const rch = G.racha(ent, meta); const dv = sem.volPas ? Math.round((100 * (sem.vol - sem.volPas)) / sem.volPas) : null;
+  const semCard = `<div class="gcard"><h5>Esta semana</h5><div class="kpis">
+    <div><b>${sem.n}<small>/${meta}</small></b><span>entrenos${P?.objetivo ? ' (uno por rutina)' : ''}</span></div>
+    <div><b>${G.fmt(sem.vol / 1000)}<small> t</small></b><span>volumen${dv != null ? ` · <em class="${dv >= 0 ? 'up' : 'down'}">${dv >= 0 ? '+' : ''}${dv}%</em> vs la semana pasada a estas alturas` : ''}</span></div>
+    <div><b>${rch}</b><span>${rch === 1 ? 'semana seguida' : 'semanas seguidas'} cumpliendo</span></div></div>
+    <div class="wstrip">${strip}</div><p class="hint">Arriba, el entreno de cada día; abajo, punto lleno si cerraste los 3 anillos.</p></div>`;
+
+  // 3 · Series por grupo muscular (objetivo orientativo: 10–20 series efectivas a la semana)
+  const fin = new Date(lun); fin.setDate(lun.getDate() + 7); const ini2 = new Date(lun); ini2.setDate(lun.getDate() - 7);
+  const sm = G.seriesMusculo(ent, g.musculos || {}, lun, fin); const smPas = Object.fromEntries(G.seriesMusculo(ent, g.musculos || {}, ini2, lun));
+  const base = ['chest', 'lats', 'upper_back', 'shoulders', 'quadriceps', 'hamstrings', 'glutes', 'biceps', 'triceps'];
+  const filas = [...new Set([...sm.map(([k]) => k), ...base])].slice(0, 12).map((k) => [k, (sm.find(([x]) => x === k) || [k, 0])[1]]);
+  const musCard = Object.keys(g.musculos || {}).length ? `<div class="gcard"><h5>Series por grupo muscular <small>esta semana · zona verde 10–20</small></h5><div class="mus">
+    ${filas.map(([k, v]) => `<span>${G.MUSC[k] || k}</span><div class="mb"><i class="z"></i><i class="v${v >= 10 ? ' ok' : ''}" style="width:${Math.min(100, (v / 25) * 100)}%"></i></div><em>${G.fmt(v)}${smPas[k] ? `<small> · ${G.fmt(smPas[k])}</small>` : ''}</em>`).join('')}
+    </div><p class="hint">Número gris: la semana pasada. Las series de los músculos secundarios cuentan la mitad.</p></div>` : '';
+
+  // 4 · Progresión
+  const pr = G.progresion(ent);
+  const proCard = pr.length ? `<div class="gcard"><h5>Progresión <small>1RM estimado, últimas 12 semanas</small></h5><ul class="pro">${pr.map((x) => { const [t, c] = ESTADO[x.estado]; return `<li><span>${esc(x.n)}</span>${spark(x.w)}<b>${G.fmt(x.actual, 0)} kg</b><em class="chip ${c}">${t}${x.cambio != null ? ` ${x.cambio >= 0 ? '+' : ''}${x.cambio}%` : ''}</em></li>`; }).join('')}</ul>
+    <p class="hint">Compara tus 2 últimas semanas con las de hace un mes. «Estancado»: 3 semanas o más sin superar tu mejor marca.</p></div>` : '';
+
+  // 5 · Apple Watch
+  const diasSal = Object.keys(sal).sort(); const kDia = sal[hoy] ? hoy : diasSal[diasSal.length - 1]; const d = kDia ? sal[kDia] : {};
   const cuando = !kDia ? 'Sin datos del reloj todavía' : kDia === hoy ? `Hoy · actualizado ${new Date(d.act).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : `Último dato: ${new Date(`${kDia}T12:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })}`;
-  const watch = `<div class="gcard"><h5>Apple Watch <small>${esc(cuando)}</small></h5>
-    ${meter('Moverse', d.kcal, o.kcal, 'kcal', '#fa114f')}${meter('Ejercicio', d.ejercicio, o.ejercicio, 'min', '#92e82a')}${meter('De pie', d.pie, o.pie, 'h', '#1eeaef')}
-    <p class="hint">${d.pasos != null ? `${G.fmt(d.pasos, 0)} pasos (objetivo ${G.fmt(o.pasos, 0)})` : ''}${d.fc != null ? ` · FC en reposo ${G.fmt(d.fc, 0)}` : ''}${d.peso != null ? ` · ${G.fmt(d.peso)} kg` : ''}</p></div>`;
-  // Últimos 7 días: celda llena = objetivo cumplido
-  const dias = G.ultimos7(); const ks = dias.map((x) => dayKey(x)); const diasGym = new Set(ent.map(G.dia));
-  const fila = (lbl, f, c) => `<span>${lbl}</span>${ks.map((k) => { const v = f(k); return `<i style="--m:${c};--a:${v}" title="${Math.round(v * 100)}%"></i>`; }).join('')}`;
+  const ks = G.ultimos7().map((x) => dayKey(x)); const diasGym = new Set(ent.map(G.dia));
   const ratio = (k, campo) => (sal[k]?.[campo] != null && o[campo] ? Math.min(1, sal[k][campo] / o[campo]) : 0);
-  const heat = `<div class="gcard"><h5>Últimos 7 días <small>celda llena = objetivo cumplido</small></h5><div class="heat">
-    <span></span>${dias.map((x, i) => `<b${ks[i] === hoy ? ' class="now"' : ''}>${'DLMXJVS'[x.getDay()]}</b>`).join('')}
-    ${fila('Moverse', (k) => ratio(k, 'kcal'), '#fa114f')}${fila('Ejercicio', (k) => ratio(k, 'ejercicio'), '#92e82a')}${fila('De pie', (k) => ratio(k, 'pie'), '#1eeaef')}${fila('Gym', (k) => (diasGym.has(k) ? 1 : 0), 'var(--green)')}</div></div>`;
-  // Semana de gym
-  const s = G.semana(ent); const dv = s.volPas ? Math.round((100 * (s.vol - s.volPas)) / s.volPas) : null;
-  const sem = `<div class="gcard"><h5>Gym esta semana</h5><div class="kpis">
-    <div><b>${s.n}<small>/${o.gymSemana}</small></b><span>entrenos</span></div>
-    <div><b>${G.fmt(s.vol / 1000)}<small> t</small></b><span>volumen${dv != null ? ` · <em class="${dv >= 0 ? 'up' : 'down'}">${dv >= 0 ? '+' : ''}${dv}%</em> vs la semana pasada a estas alturas` : ''}</span></div>
-    <div><b>${G.fmt(s.min / 60)}<small> h</small></b><span>entrenando</span></div></div></div>`;
-  // Últimos entrenos
-  const lista = ent.slice(0, 6).map((w) => `<details data-w="${esc(w.id)}"${gymOpen.has(w.id) ? ' open' : ''}><summary><b>${esc(w.t)}</b><span>${new Date(w.ini).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })} · ${G.minutos(w)} min · ${G.fmt(G.volumen(w), 0)} kg · ${G.series(w)} series</span></summary>
-    <ul>${w.ej.map((e) => `<li><span>${esc(e.n)}</span><em>${e.s.filter((x) => x[4] !== 'w').length} × · ${esc(G.mejorSerie(e))}</em></li>`).join('')}</ul></details>`).join('');
+  const fila = (lbl, f, c) => `<span>${lbl}</span>${ks.map((k) => { const v = f(k); return `<i style="--m:${c};--a:${v}" title="${Math.round(v * 100)}%"></i>`; }).join('')}`;
+  const watch = `<div class="gcard"><h5>Apple Watch <small>${esc(cuando)}</small></h5>
+    ${meter('Moverse', d.kcal, o.kcal, 'kcal', '#fa114f')}${meter('Ejercicio', d.ejercicio, o.ejercicio, 'min', '#92e82a')}${meter('De pie', d.pie, o.pie, 'h', '#1eeaef')}${meter('Pasos', d.pasos, o.pasos, '', '#ff9500')}
+    <div class="heat"><span></span>${G.ultimos7().map((x, i) => `<b${ks[i] === hoy ? ' class="now"' : ''}>${'DLMXJVS'[x.getDay()]}</b>`).join('')}
+    ${fila('Moverse', (k) => ratio(k, 'kcal'), '#fa114f')}${fila('Ejercicio', (k) => ratio(k, 'ejercicio'), '#92e82a')}${fila('De pie', (k) => ratio(k, 'pie'), '#1eeaef')}${fila('Pasos', (k) => ratio(k, 'pasos'), '#ff9500')}${fila('Gym', (k) => (diasGym.has(k) ? 1 : 0), 'var(--green)')}</div></div>`;
+
+  // 6 · Medidas de Hevy
+  const med = g.medidas || []; const um = med[med.length - 1];
+  const hace30 = um && [...med].reverse().find((m) => m.peso != null && new Date(um.fecha) - new Date(m.fecha) >= 25 * 864e5);
+  const medCard = um ? `<div class="gcard"><h5>Medidas <small>de Hevy · ${new Date(`${um.fecha}T12:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</small></h5><div class="kpis">
+    ${um.peso != null ? `<div><b>${G.fmt(um.peso)}<small> kg</small></b><span>peso${hace30 ? ` · ${um.peso - hace30.peso >= 0 ? '+' : ''}${G.fmt(um.peso - hace30.peso)} kg en un mes` : ''}</span></div>` : ''}
+    ${um.grasa != null ? `<div><b>${G.fmt(um.grasa)}<small> %</small></b><span>grasa</span></div>` : ''}${um.cintura != null ? `<div><b>${G.fmt(um.cintura)}<small> cm</small></b><span>cintura</span></div>` : ''}</div></div>` : '';
+
+  // 7 · Últimos entrenos, con plan contra real
+  const rut = Object.fromEntries((g.rutinas || []).map((r) => [r.id, r]));
+  const lista = ent.slice(0, 6).map((w) => { const r = rut[w.r];
+    const plan = r ? r.ej.reduce((a, e) => a + e.s.filter((x) => x[4] !== 'w').length, 0) : 0; const real = G.series(w);
+    const cumpl = plan ? Math.round((100 * real) / plan) : null;
+    return `<details data-w="${esc(w.id)}"${gymOpen.has(w.id) ? ' open' : ''}><summary><b>${esc(w.t)}${cumpl != null ? ` <em class="chip ${cumpl >= 100 ? 'up' : cumpl >= 80 ? 'eq' : 'down'}">${cumpl >= 100 ? 'Plan completo' : `${cumpl}% del plan`}</em>` : ''}</b><span>${new Date(w.ini).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })} · ${G.minutos(w)} min · ${G.fmt(G.volumen(w), 0)} kg · ${real}${plan ? ` de ${plan}` : ''} series</span></summary>
+    <ul>${w.ej.map((e) => `<li><span>${esc(e.n)}</span><em>${e.s.filter((x) => x[4] !== 'w').length} × · ${esc(G.mejorSerie(e))}</em></li>`).join('')}</ul></details>`; }).join('');
   const ult = `<div class="gcard"><h5>Últimos entrenos <small>${ent.length ? `${ent.length} en total` : ''}</small></h5>${lista || '<p class="hint">Aún no hay entrenos. Pulsa «Traer de Hevy».</p>'}</div>`;
-  const rec = G.records(ent);
-  const prs = rec.length ? `<div class="gcard"><h5>Récords <small>1RM estimado, ejercicios de las últimas 4 semanas</small></h5><ul class="prs">${rec.map((r) => `<li><span>${esc(r.n)}${r.nuevo ? ' <em class="new">nuevo</em>' : ''}</span><b>${G.fmt(r.v, 0)} kg</b><small>${esc(r.serie)}</small></li>`).join('')}</ul></div>` : '';
+
   const h = g.hevy || {};
-  const est = !h.configurado ? 'Falta la clave de Hevy (HEVY_KEY) en el Worker' : h.error ? `Hevy: ${h.error}` : h.ultima ? `Hevy leído ${new Date(h.ultima).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${h.pendiente ? ' · quedan entrenos antiguos, pulsa otra vez' : ''}` : 'Hevy aún no se ha leído';
-  const obj = gymObj ? `<form class="gobj" id="gObjF">${[['kcal', 'Moverse (kcal)'], ['ejercicio', 'Ejercicio (min)'], ['pie', 'De pie (h)'], ['pasos', 'Pasos'], ['gymSemana', 'Entrenos por semana']].map(([k, l]) => `<label class="f">${l}<input name="${k}" type="number" inputmode="numeric" min="0" value="${esc(o[k])}"></label>`).join('')}<button class="btn" type="submit">Guardar objetivos</button></form>` : '';
-  return `<div class="gym">${watch}${heat}${sem}${prs}${ult}
-    <div class="row"><button class="btn" id="gHevy" type="button">Traer de Hevy</button><button class="btn ghost" id="gObj" type="button" aria-expanded="${gymObj}">Objetivos</button></div>${obj}
-    <p class="hint">${esc(gymMsg || est)}</p></div><h5 class="tsk">Tus objetivos y rutinas</h5>`;
+  const est = !h.configurado ? 'Falta la clave de Hevy (HEVY_KEY) en el Worker' : h.error ? `Hevy: ${h.error}` : h.ultima ? `Hevy leído ${new Date(h.ultima).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (se lee solo cada mañana)${h.pendiente ? ' · quedan entrenos antiguos, pulsa otra vez' : ''}` : 'Hevy aún no se ha leído';
+  return `<div class="gym">${hoyCard}${semCard}${musCard}${proCard}${watch}${medCard}${ult}
+    <div class="row"><button class="btn" id="gHevy" type="button">Traer de Hevy</button></div><p class="hint">${esc(gymMsg || est)}</p></div>`;
 }
 
 async function loadGym() {
@@ -124,11 +195,11 @@ function drawDlg(focus) {
   const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const a = of(r.id, it[0]);
   const order = { diaria: 0, semanal: 1, mensual: 2, unica: 3 }; a.sort((x, y) => order[x.f] - order[y.f]);
   $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t} · ${a.length ? `${pct(a)}% hecho` : 'Vacío'}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
-  <div class="db">${r.id === 'hom' ? casaBlock(it[0]) : ''}${it[0] === 'gym' ? gymBlock() : ''}
+  <div class="db">${r.id === 'hom' ? casaBlock(it[0]) : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : `
   <div class="freq" role="group" aria-label="Frecuencia">${Object.entries(FREQ).map(([k, v]) => `<button data-f="${k}" aria-pressed="${k === freq}">${v}</button>`).join('')}</div>
   <form class="add" data-room="${r.id}" data-item="${it[0]}"><input id="taskIn" placeholder="Añade una tarea u objetivo" aria-label="Nueva tarea" autocomplete="off"><button>Añadir</button></form>
-  ${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : '<p class="empty">Vacío. Empieza con la primera tarea y elige cada cuánto la quieres hacer.</p>'}</div>`;
-  if (focus && matchMedia('(pointer:fine)').matches) $('taskIn').focus();
+  ${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : '<p class="empty">Vacío. Empieza con la primera tarea y elige cada cuánto la quieres hacer.</p>'}</div>`}`;
+  if (focus && $('taskIn') && matchMedia('(pointer:fine)').matches) $('taskIn').focus();
 }
 
 // ---------- ajustes ----------
@@ -166,7 +237,6 @@ document.addEventListener('click', async (e) => {
     try { await G.traerHevy(); gymMsg = ''; toast('Hevy actualizado'); } catch (err) { gymMsg = err.message; }
     return render();
   }
-  if (b.id === 'gObj') { gymObj = !gymObj; return drawDlg(); }
   if (b.dataset.del) { S.removeTask(b.dataset.del); return toast('Tarea borrada'); }
   if (b.id === 'exp') { try { await navigator.clipboard.writeText(S.exportJson()); toast('Copia copiada al portapapeles'); } catch { toast('No se pudo copiar'); } }
   if (b.id === 'imp') { try { S.importJson(await navigator.clipboard.readText()); toast('Datos importados'); } catch (err) { toast(`No se pudo importar: ${err.message}`); } }
@@ -177,11 +247,6 @@ document.addEventListener('submit', (e) => {
   if (f.id === 'setF') {
     S.saveSettings({ servidor: $('sSrv').value.trim(), token: $('sTok').value.trim(), casaServidor: $('sCsrv').value.trim(), casaToken: $('sCtok').value.trim() });
     $('dlg').close(); S.sync(); loadCasa(); loadGym(); return;
-  }
-  if (f.id === 'gObjF') {
-    const o = Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, Number(v)]));
-    G.guardarObjetivos(o).then(() => { gymObj = false; gymMsg = ''; toast('Objetivos guardados'); }).catch((err) => { gymMsg = err.message; }).finally(() => { document.activeElement?.blur(); render(); });
-    return;
   }
   const inp = f.querySelector('input'); const v = inp.value.trim(); if (!v) return;
   S.addTask({ room: f.dataset.room, item: f.dataset.item || 'urg', txt: v, f: f.dataset.room === 'urg' ? 'unica' : freq });

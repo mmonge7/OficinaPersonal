@@ -23,10 +23,11 @@
 const MAX_BODY = 2_000_000;
 const TOMB_DAYS = 60;
 const HEVY = 'https://api.hevyapp.com/v1';
-const HEVY_PAGES_PER_RUN = 25; // páginas de 10 entrenos por lectura; si hay más, sigue en la siguiente
+const HEVY_PAGES_PER_RUN = 20; // páginas de 10 entrenos por lectura; si hay más, sigue en la siguiente
 const SALUD_DAYS = 400;
 const TZ = 'Europe/Madrid';
-const OBJ_DEF = { kcal: 500, ejercicio: 30, pie: 12, pasos: 8000, gymSemana: 3 };
+const OBJ_DEF = { kcal: 500, ejercicio: 30, pie: 12, pasos: 10000, gymSemana: 3 };
+const GYM_V = 2; // sube si cambia lo que se guarda de cada entreno: fuerza a releer todo el historial
 
 export default {
   async fetch(request, env) {
@@ -93,6 +94,9 @@ export default {
           for (const k of ['kcal', 'ejercicio', 'pie', 'pasos', 'fc', 'peso', 'distancia']) { const v = num(d?.[k]); if (v != null) row[k] = Math.round(v * 10) / 10; }
           row.act = new Date().toISOString();
           salud.dias[fecha] = row; n++;
+          // Objetivos de los anillos de Apple, si el Atajo los manda (objKcal, objEjercicio, objPie, objPasos)
+          const o = {}; for (const [k, c] of [['objKcal', 'kcal'], ['objEjercicio', 'ejercicio'], ['objPie', 'pie'], ['objPasos', 'pasos']]) { const v = num(d?.[k]); if (v != null && v > 0 && v < 100000) o[c] = v; }
+          if (Object.keys(o).length) await env.OFICINA.put('objetivos', JSON.stringify({ ...OBJ_DEF, ...((await env.OFICINA.get('objetivos', 'json')) || {}), ...o }));
         }
         const keys = Object.keys(salud.dias).sort();
         for (const k of keys.slice(0, Math.max(0, keys.length - SALUD_DAYS))) delete salud.dias[k];
@@ -114,13 +118,21 @@ export default {
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 // ---------- Hevy ----------
-async function getGym(env) { return (await env.OFICINA.get('gym', 'json')) || { entrenos: {}, since: null, cursor: null }; }
+async function getGym(env) {
+  const g = (await env.OFICINA.get('gym', 'json')) || {};
+  if (g.v !== GYM_V) return { v: GYM_V, entrenos: {}, since: null, cursor: null, ultima: g.ultima || null };
+  return g;
+}
 const hevyInfo = (env, g) => ({ configurado: !!env.HEVY_KEY, ultima: g.ultima || null, error: g.error || null, pendiente: !!g.cursor });
 
 async function gymView(env) {
-  const [g, salud, obj] = await Promise.all([getGym(env), env.OFICINA.get('salud', 'json'), env.OFICINA.get('objetivos', 'json')]);
+  const [g, salud, obj, extra] = await Promise.all([getGym(env), env.OFICINA.get('salud', 'json'), env.OFICINA.get('objetivos', 'json'), env.OFICINA.get('hevyextra', 'json')]);
   const entrenos = Object.values(g.entrenos).sort((a, b) => (b.ini > a.ini ? 1 : -1));
-  return { entrenos, salud: (salud || { dias: {} }).dias, objetivos: { ...OBJ_DEF, ...(obj || {}) }, hevy: hevyInfo(env, g) };
+  const x = extra || {};
+  return {
+    entrenos, salud: (salud || { dias: {} }).dias, objetivos: { ...OBJ_DEF, ...(obj || {}) }, hevy: hevyInfo(env, g),
+    rutinas: x.rutinas || [], carpetas: x.carpetas || {}, musculos: x.musculos || {}, medidas: x.medidas || [],
+  };
 }
 
 /**
@@ -155,13 +167,60 @@ async function syncHevy(env) {
     g.error = e.message; g.ultima = started;
   }
   await env.OFICINA.put('gym', JSON.stringify(g));
+  if (!g.error) await syncExtras(env, g).catch((e) => { g.error = `Hevy (rutinas): ${e.message}`; });
   return g;
+}
+
+const hevyGet = async (env, path) => {
+  const r = await fetch(`${HEVY}${path}`, { headers: { 'api-key': env.HEVY_KEY, accept: 'application/json' } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`Hevy respondió ${r.status}`);
+  return r.json();
+};
+async function allPages(env, path, key, size, max) {
+  const out = [];
+  for (let p = 1; p <= max; p++) {
+    const j = await hevyGet(env, `${path}?page=${p}&pageSize=${size}`); if (!j) break;
+    out.push(...(j[key] || [])); if (p >= (j.page_count || 0)) break;
+  }
+  return out;
+}
+
+/**
+ * Rutinas (con series y repes objetivo), carpetas, grupo muscular de cada ejercicio y medidas corporales.
+ * Las rutinas y medidas se leen en cada lectura; los grupos musculares, una vez por semana.
+ */
+async function syncExtras(env, g) {
+  const x = (await env.OFICINA.get('hevyextra', 'json')) || {};
+  const [rut, carp, med] = await Promise.all([
+    allPages(env, '/routines', 'routines', 10, 6), allPages(env, '/routine_folders', 'routine_folders', 10, 2), allPages(env, '/body_measurements', 'body_measurements', 10, 2),
+  ]);
+  x.rutinas = rut.map((r) => ({
+    id: r.id, t: String(r.title || '').slice(0, 80), f: r.folder_id ?? null, act: r.updated_at,
+    ej: (r.exercises || []).map((e) => ({
+      n: String(e.title || '').slice(0, 80), tpl: e.exercise_template_id || null, rest: e.rest_seconds ?? null,
+      s: (e.sets || []).map((s) => [s.weight_kg ?? null, s.reps ?? null, s.rep_range?.start ?? null, s.rep_range?.end ?? null, (s.type || 'normal')[0]]),
+    })),
+  }));
+  x.carpetas = Object.fromEntries(carp.map((c) => [c.id, { t: c.title, i: c.index }]));
+  x.medidas = med.map((m) => ({ fecha: m.date, peso: m.weight_kg ?? null, grasa: m.fat_percent ?? null, magra: m.lean_mass_kg ?? null, cintura: m.waist ?? null }))
+    .filter((m) => m.peso != null || m.grasa != null || m.cintura != null).sort((a, b) => (a.fecha > b.fecha ? 1 : -1));
+  // Grupos musculares: solo de los ejercicios que usas, refrescado cada 7 días o si aparece uno nuevo
+  const usados = new Set([...Object.values(g.entrenos).flatMap((w) => w.ej.map((e) => e.tpl)), ...x.rutinas.flatMap((r) => r.ej.map((e) => e.tpl))].filter(Boolean));
+  x.musculos = x.musculos || {};
+  const falta = [...usados].some((t) => !x.musculos[t]);
+  if (falta || !x.musculosAct || Date.now() - new Date(x.musculosAct) > 7 * 864e5) {
+    const tpls = await allPages(env, '/exercise_templates', 'exercise_templates', 100, 15);
+    const m = {}; for (const t of tpls) if (usados.has(t.id)) m[t.id] = [t.primary_muscle_group || 'other', ...(t.secondary_muscle_groups || [])];
+    x.musculos = m; x.musculosAct = new Date().toISOString();
+  }
+  await env.OFICINA.put('hevyextra', JSON.stringify(x));
 }
 
 // Guarda lo justo de cada entreno: series como [kg, reps, segundos, metros, tipo]
 function compact(w) {
   return {
-    id: w.id, t: String(w.title || 'Entreno').slice(0, 80), ini: w.start_time, fin: w.end_time,
+    id: w.id, t: String(w.title || 'Entreno').slice(0, 80), ini: w.start_time, fin: w.end_time, r: w.routine_id || null,
     ej: (w.exercises || []).map((e) => ({
       n: String(e.title || '').slice(0, 80), tpl: e.exercise_template_id || null,
       s: (e.sets || []).map((s) => [s.weight_kg ?? null, s.reps ?? null, s.duration_seconds ?? null, s.distance_meters ?? null, (s.type || 'normal')[0]]),
