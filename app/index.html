@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Oficina de vida</title>
+  <meta name="theme-color" content="#0e1116">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Oficina">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Oficina de vida</h1>
+      <p class="sub"><span id="fecha"></span> · <button class="sync" id="sync" aria-label="Ajustes y sincronización"><i></i><span>Solo en este dispositivo</span></button></p>
+    </div>
+    <div class="today">
+      <div class="ring" id="dRing"><b id="dPct">0%</b></div><div><small>Hoy</small><strong id="dTxt">Sin rutinas</strong></div>
+      <div class="ring" id="wRing" style="--c:var(--green)"><b id="wPct">0%</b></div><div><small>Semana</small><strong id="wTxt">Sin datos</strong></div>
+    </div>
+  </header>
+  <main class="plan" id="plan"></main>
+  <section class="low">
+    <div class="card"><h3>Necesidades por sala</h3><div id="needs"></div></div>
+    <div class="card"><h3>Semana en vivo</h3><div class="week" id="week"></div></div>
+  </section>
+</div>
+<dialog id="dlg"><div id="dlgIn"></div></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<noscript>Esta app necesita JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
