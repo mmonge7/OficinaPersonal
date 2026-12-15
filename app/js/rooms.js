@@ -7,7 +7,7 @@ export const ROOMS = [
     ['logros', 'Logros del año', 'trophy'], ['finanzas', 'Finanzas', 'wallet']] },
   { id: 'nut', n: '2', t: 'NutriFit', c: 'var(--green)', cls: 'r2', it: [
     ['nutricion', 'Nutrición', 'apple'], ['gym', 'Gym y deporte', 'dumbbell'], ['medidas', 'Medidas y stats', 'ruler'],
-    ['salud', 'Salud', 'heart'], ['extras', 'Consumos extra', 'glass']] },
+    ['extras', 'Consumos extra', 'glass']] },
   { id: 'job', n: '3', t: 'Trabajo', c: 'var(--violet)', cls: 'r3', it: [
     ['trabajo', 'Cómo va el trabajo', 'brief'], ['ingles', 'Inglés', 'chat'], ['it', 'Tecnologías IT', 'chip'],
     ['ia', 'Formación en IA', 'spark'], ['linkedin', 'Recomendador LinkedIn', 'radar']] },
