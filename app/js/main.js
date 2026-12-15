@@ -3,6 +3,7 @@ import { svg } from './icons.js';
 import * as S from './store.js';
 import { resumenCasa, CASA_URL } from './casa.js';
 import * as G from './gym.js';
+import * as M from './medidas.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,7 +21,7 @@ function virt() {
 }
 const all = () => [...S.live(), ...virt()];
 const of = (room, item) => all().filter((t) => t.room === room && (!item || t.item === item));
-let cur = null; let freq = 'diaria'; let casaInfo = null; let gymMsg = ''; const gymOpen = new Set();
+let cur = null; let freq = 'diaria'; let casaInfo = null; let gymMsg = ''; const gymOpen = new Set(); let medMsg = ''; let medMet = 'peso'; let medRango = 90; let medDel = null;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2500); }
 
@@ -42,7 +43,7 @@ function rooms() {
     const p = pct(of(r.id)); const extra = r.id === 'hom' ? `<a class="it" href="${CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
     return `<section class="room ${r.cls}" style="--c:${r.c}"><h2><span class="n">${r.n}</span>${r.t}<span class="pct">${p}%</span></h2>
     <div class="bar"><i style="width:${p}%"></i></div>
-    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'gym' && G.gym ? gymResumen() : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
+    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'gym' && G.gym ? gymResumen() : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
   }).join('');
 }
 
@@ -65,7 +66,7 @@ function render() {
   ring('w', wTot ? Math.round((100 * wDone) / wTot) : 0, wTot ? `${wDone} de ${wTot}` : 'Sin datos');
   $('week').innerHTML = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((l, i) => { const k = days[i]; const h = daily.length ? Math.round((100 * daily.filter((t) => (t.done || []).includes(k)).length) / daily.length) : 0; return `<div class="day${k === td ? ' now' : ''}" title="${h}%"><div class="col"><i style="height:${h}%"></i></div>${l}</div>`; }).join('');
   // No repintar la ventana mientras escribes en ella (la sincronización llega cada minuto)
-  if (cur && !(document.activeElement?.closest?.('#dlg') && document.activeElement.matches('input'))) drawDlg();
+  if (cur && !(document.activeElement?.closest?.('#dlg') && document.activeElement.matches('input,textarea'))) drawDlg();
 }
 
 // ---------- ventana de cada mueble ----------
@@ -178,9 +179,70 @@ function gymBlock() {
   const ult = `<div class="gcard"><h5>Últimos entrenos <small>${ent.length ? `${ent.length} en total` : ''}</small></h5>${lista || '<p class="hint">Aún no hay entrenos. Pulsa «Traer de Hevy».</p>'}</div>`;
 
   const h = g.hevy || {};
-  const est = !h.configurado ? 'Falta la clave de Hevy (HEVY_KEY) en el Worker' : h.error ? `Hevy: ${h.error}` : h.ultima ? `Hevy leído ${new Date(h.ultima).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (se actualiza al guardar un entreno y cada mañana)${h.pendiente ? ' · quedan entrenos antiguos, pulsa otra vez' : ''}` : 'Hevy aún no se ha leído';
+  const est = !h.configurado ? 'Falta la clave de Hevy (HEVY_KEY) en el Worker' : h.error ? `Hevy: ${h.error}` : h.ultima ? `Hevy leído ${new Date(h.ultima).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} (se actualiza sola al guardar un entreno en Hevy)${h.pendiente ? ' · quedan entrenos antiguos, pulsa otra vez' : ''}` : 'Hevy aún no se ha leído';
   return `<div class="gym">${hoyCard}${semCard}${musCard}${proCard}${watch}${medCard}${ult}
     <div class="row"><button class="btn" id="gHevy" type="button">Traer de Hevy</button></div><p class="hint">${esc(gymMsg || est)}</p></div>`;
+}
+
+// ---------- Medidas y stats (báscula Renpho) ----------
+const MD = Object.fromEntries(M.METRICAS.map((m) => [m[0], m]));
+function medResumen() { const u = M.serie().at(-1); return [u.peso != null ? `${G.fmt(u.peso)} kg` : '', u.grasa != null ? `${G.fmt(u.grasa)} % grasa` : ''].filter(Boolean).join(' · '); }
+const fechaCorta = (f) => new Date(`${f}T12:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: f.slice(0, 4) === String(new Date().getFullYear()) ? undefined : 'numeric' });
+function delta(k, a, b) {
+  if (a?.[k] == null || b?.[k] == null) return '';
+  const d = a[k] - b[k]; const [, , u, mejor, dec] = MD[k]; if (Math.abs(d) < 10 ** -dec / 2) return '<em class="dl eq">=</em>';
+  const bien = mejor ? (mejor === 'up') === (d > 0) : null;
+  return `<em class="dl ${bien == null ? 'eq' : bien ? 'up' : 'down'}">${d > 0 ? '+' : '−'}${G.fmt(Math.abs(d), dec)}${u && u !== 'años' ? ` ${u}` : ''}</em>`;
+}
+function lineChart(pts, k) {
+  if (pts.length < 2) return `<p class="hint">${pts.length ? 'Con una sola medición aún no hay tendencia. En cuanto haya más, verás aquí la curva.' : 'Sin datos en este periodo.'}</p>`;
+  const t0 = new Date(pts[0].fecha).getTime(); const t1 = new Date(pts.at(-1).fecha).getTime() || t0 + 1;
+  const vs = pts.map((p) => p[k]); const lo = Math.min(...vs); const hi = Math.max(...vs); const pad = (hi - lo) * 0.15 || 0.5;
+  const X = (f) => 8 + ((new Date(f).getTime() - t0) / Math.max(1, t1 - t0)) * 584; const Y = (v) => 150 - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * 140;
+  const d = pts.map((p) => `${X(p.fecha).toFixed(1)},${Y(p[k]).toFixed(1)}`).join(' ');
+  const dec = MD[k][4]; const u = MD[k][2];
+  return `<div class="lc"><svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-label="Evolución de ${MD[k][1]}"><polyline points="${d}"/>${pts.map((p) => `<circle cx="${X(p.fecha).toFixed(1)}" cy="${Y(p[k]).toFixed(1)}" r="3.5"><title>${fechaCorta(p.fecha)}: ${G.fmt(p[k], dec)} ${u}</title></circle>`).join('')}</svg>
+    <div class="lcy"><span>${G.fmt(hi, dec)}</span><span>${G.fmt(lo, dec)}</span></div><div class="lcx"><span>${fechaCorta(pts[0].fecha)}</span><span>${fechaCorta(pts.at(-1).fecha)}</span></div></div>`;
+}
+function medidasBlock() {
+  if (!S.settings.servidor || !S.settings.token) return '<p class="hint">Configura el servidor de la oficina en Ajustes para guardar aquí tus mediciones de la báscula.</p>';
+  const ser = M.serie(); const u = ser.at(-1); const prev = ser.at(-2);
+  const hace30 = u && [...ser].reverse().find((x) => (new Date(u.fecha) - new Date(x.fecha)) / 864e5 >= 25);
+  const imp = `<details class="gcard imp"${ser.length ? '' : ' open'}><summary><b>Importar mediciones</b><span>CSV exportado de Renpho, o datos pegados</span></summary>
+    <p class="hint">En Renpho: Yo → Ajustes → Exportar datos, y elige CSV. Luego elige aquí el archivo, o pega su contenido.</p>
+    <input type="file" id="mFile" accept=".csv,text/csv,text/plain,application/json"><textarea id="mTxt" rows="4" placeholder="Pega aquí el CSV o el JSON"></textarea>
+    <div class="row"><button class="btn" id="mImp" type="button">Importar</button></div></details>`;
+  const pie = `<p class="hint">${esc(medMsg || (u ? `${ser.length} ${ser.length === 1 ? 'medición' : 'mediciones'} · la última del ${fechaCorta(u.fecha)}${u.hora ? `, ${u.hora}` : ''}` : 'Aún no hay mediciones.'))}</p>`;
+  if (!u) return `<div class="gym">${imp}${pie}</div>`;
+  // Composición, como la báscula: agua, proteína, grasa y hueso sobre el peso
+  const comp = [['aguaKg', 'Agua', '#2f9bff'], ['protKg', 'Proteína', '#19c3b1'], ['grasaKg', 'Grasa', '#ff9f43'], ['huesoKg', 'Hueso', '#ff5a6e']].filter(([k]) => u[k] != null);
+  let acc = 0; const tot = u.peso || comp.reduce((a, [k]) => a + u[k], 0);
+  const grad = comp.map(([k, , c]) => { const a = acc; acc += (100 * u[k]) / tot; return `${c} ${a.toFixed(1)}% ${acc.toFixed(1)}%`; }).join(',');
+  const hero = `<div class="gcard mhero"><div class="donut" style="background:conic-gradient(${grad},var(--line) ${acc.toFixed(1)}% 100%)"><div><small>Peso</small><b>${G.fmt(u.peso)}</b><small>kg</small></div></div>
+    <div class="mh2"><h5>${fechaCorta(u.fecha)}${u.hora ? ` · ${u.hora}` : ''}</h5>
+    <p class="big">${prev ? `${delta('peso', u, prev)} <span>desde el ${fechaCorta(prev.fecha)}</span>` : ''}${hace30 && hace30 !== prev ? `<br>${delta('peso', u, hace30)} <span>en un mes</span>` : ''}</p>
+    <ul class="leg">${comp.map(([k, n, c]) => `<li><i style="background:${c}"></i>${n}<b>${G.fmt(u[k], 2)} kg</b></li>`).join('')}</ul></div></div>`;
+  // Lo que más importa para recomposición
+  const clave = ['grasa', 'esq', 'visceral', 'edadMet', 'tmb', 'imc'].filter((k) => u[k] != null);
+  const kpis = `<div class="gcard"><h5>Lo importante <small>${prev ? `cambio desde el ${fechaCorta(prev.fecha)}` : 'primera medición'}</small></h5><div class="mk">${clave.map((k) => `<div><span>${MD[k][1]}</span><b>${G.fmt(u[k], MD[k][4])}<small> ${MD[k][2]}</small></b>${delta(k, u, prev)}</div>`).join('')}</div></div>`;
+  // Evolución
+  const desde = medRango ? new Date(Date.now() - medRango * 864e5).toISOString().slice(0, 10) : '0';
+  const opts = ['peso', 'grasa', 'esq', 'esqKg', 'visceral', 'magra'].filter((k) => ser.some((x) => x[k] != null));
+  if (!opts.includes(medMet)) medMet = opts[0] || 'peso';
+  const pts = ser.filter((x) => x.fecha >= desde && x[medMet] != null);
+  const evo = `<div class="gcard"><h5>Evolución</h5>
+    <div class="freq" role="group" aria-label="Métrica">${opts.map((k) => `<button data-mm="${k}" aria-pressed="${k === medMet}">${MD[k][1]}</button>`).join('')}</div>
+    <div class="freq" role="group" aria-label="Periodo">${[[30, '1 mes'], [90, '3 meses'], [365, '1 año'], [0, 'Todo']].map(([d, l]) => `<button data-mr="${d}" aria-pressed="${d === medRango}">${l}</button>`).join('')}</div>
+    ${lineChart(pts, medMet)}</div>`;
+  // Todas las métricas
+  const tabla = `<div class="gcard"><h5>Todas las métricas <small>vs anterior · vs hace un mes</small></h5><ul class="mt">${M.METRICAS.filter(([k]) => u[k] != null).map(([k, n, un, , dec]) => `<li><span>${n}</span><b>${G.fmt(u[k], dec)}<small> ${un}</small></b>${delta(k, u, prev) || '<em class="dl eq">—</em>'}${delta(k, u, hace30) || '<em class="dl eq">—</em>'}</li>`).join('')}</ul></div>`;
+  const hist = `<details class="gcard"><summary><b>Historial</b><span>${ser.length} mediciones</span></summary><ul class="mhist">${[...ser].reverse().slice(0, 60).map((x) => `<li><span>${fechaCorta(x.fecha)}</span><b>${x.peso != null ? `${G.fmt(x.peso)} kg` : '—'}</b><em>${x.grasa != null ? `${G.fmt(x.grasa)} %` : ''}</em><button class="del" data-mdel="${esc(x.fecha)}" aria-label="Borrar la medición del ${fechaCorta(x.fecha)}">${medDel === x.fecha ? '¿Seguro?' : '×'}</button></li>`).join('')}</ul></details>`;
+  return `<div class="gym">${hero}${kpis}${evo}${tabla}${hist}${imp}${pie}</div>`;
+}
+async function loadMed() {
+  if (!S.settings.servidor || !S.settings.token) return;
+  try { await M.load(); medMsg = ''; } catch (e) { medMsg = e.message; }
+  render();
 }
 
 async function loadGym() {
@@ -195,7 +257,7 @@ function drawDlg(focus) {
   const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const a = of(r.id, it[0]);
   const order = { diaria: 0, semanal: 1, mensual: 2, unica: 3 }; a.sort((x, y) => order[x.f] - order[y.f]);
   $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t} · ${a.length ? `${pct(a)}% hecho` : 'Vacío'}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
-  <div class="db">${r.id === 'hom' ? casaBlock(it[0]) : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : `
+  <div class="db">${r.id === 'hom' ? casaBlock(it[0]) : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : `
   <div class="freq" role="group" aria-label="Frecuencia">${Object.entries(FREQ).map(([k, v]) => `<button data-f="${k}" aria-pressed="${k === freq}">${v}</button>`).join('')}</div>
   <form class="add" data-room="${r.id}" data-item="${it[0]}"><input id="taskIn" placeholder="Añade una tarea u objetivo" aria-label="Nueva tarea" autocomplete="off"><button>Añadir</button></form>
   ${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : '<p class="empty">Vacío. Empieza con la primera tarea y elige cada cuánto la quieres hacer.</p>'}</div>`}`;
@@ -237,6 +299,20 @@ document.addEventListener('click', async (e) => {
     try { await G.traerHevy(); gymMsg = ''; toast('Hevy actualizado'); } catch (err) { gymMsg = err.message; }
     return render();
   }
+  if (b.dataset.mm) { medMet = b.dataset.mm; return drawDlg(); }
+  if (b.dataset.mr) { medRango = Number(b.dataset.mr); return drawDlg(); }
+  if (b.dataset.mdel) {
+    if (medDel !== b.dataset.mdel) { medDel = b.dataset.mdel; return drawDlg(); }
+    medDel = null; try { await M.borrar(b.dataset.mdel); toast('Medición borrada'); } catch (err) { medMsg = err.message; } return render();
+  }
+  if (b.id === 'mImp') {
+    try {
+      const f = $('mFile').files[0]; const txt = f ? await f.text() : $('mTxt').value;
+      const lista = M.parsear(txt); b.disabled = true; b.textContent = 'Importando…';
+      const j = await M.enviar(lista); medMsg = ''; toast(`${j.dias} ${j.dias === 1 ? 'medición importada' : 'mediciones importadas'}`);
+    } catch (err) { medMsg = `No se pudo importar: ${err.message}`; }
+    return render();
+  }
   if (b.dataset.del) { S.removeTask(b.dataset.del); return toast('Tarea borrada'); }
   if (b.id === 'exp') { try { await navigator.clipboard.writeText(S.exportJson()); toast('Copia copiada al portapapeles'); } catch { toast('No se pudo copiar'); } }
   if (b.id === 'imp') { try { S.importJson(await navigator.clipboard.readText()); toast('Datos importados'); } catch (err) { toast(`No se pudo importar: ${err.message}`); } }
@@ -246,7 +322,7 @@ document.addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'setF') {
     S.saveSettings({ servidor: $('sSrv').value.trim(), token: $('sTok').value.trim(), casaServidor: $('sCsrv').value.trim(), casaToken: $('sCtok').value.trim() });
-    $('dlg').close(); S.sync(); loadCasa(); loadGym(); return;
+    $('dlg').close(); S.sync(); loadCasa(); loadGym(); loadMed(); return;
   }
   const inp = f.querySelector('input'); const v = inp.value.trim(); if (!v) return;
   S.addTask({ room: f.dataset.room, item: f.dataset.item || 'urg', txt: v, f: f.dataset.room === 'urg' ? 'unica' : freq });
@@ -258,7 +334,7 @@ $('dlg').addEventListener('toggle', (e) => { const w = e.target.dataset?.w; if (
 async function loadCasa() { try { casaInfo = await resumenCasa(dayKey()); } catch (e) { casaInfo = { error: e.message }; } if (cur && !cur.settings) drawDlg(); }
 
 S.onChange(render);
-render(); S.sync(); loadCasa(); loadGym();
+render(); S.sync(); loadCasa(); loadGym(); loadMed();
 setInterval(() => { if (document.visibilityState === 'visible') S.sync(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.sync(); render(); loadGym(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.sync(); render(); loadGym(); loadMed(); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
