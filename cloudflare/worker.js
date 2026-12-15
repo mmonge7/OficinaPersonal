@@ -11,6 +11,8 @@
  *   POST /api/gym/hevy            → trae ya de Hevy los entrenos nuevos (además de la lectura automática diaria)
  *   POST /api/hevy/aviso          → lo llama Hevy al guardar un entreno (webhook); cabecera Authorization = APP_TOKEN
  *   PUT  /api/gym/objetivos {...} → guarda tus objetivos (kcal, ejercicio, pie, pasos, gymSemana)
+ *   GET  /api/medidas             → {dias: {fecha: {peso, imc, grasa, …}}} (báscula Renpho)
+ *   POST /api/medidas {...}       → una medición o una lista (Atajo, CSV de Renpho, capturas); {borrar:"fecha"} borra un día
  *   POST /api/salud {...}         → lo manda el Atajo de iOS con los datos del Apple Watch de un día:
  *                                   {fecha:"2026-12-14", kcal, ejercicio, pie, pasos, fc, peso}
  *
@@ -28,6 +30,9 @@ const HEVY_PAGES_PER_RUN = 20; // páginas de 10 entrenos por lectura; si hay m�
 const SALUD_DAYS = 400;
 const TZ = 'Europe/Madrid';
 const OBJ_DEF = { kcal: 500, ejercicio: 30, pie: 12, pasos: 10000, gymSemana: 3 };
+// Métricas de la báscula (Renpho): peso, imc, % y kg de grasa, grasa subcutánea %, visceral, músculo % y kg,
+// músculo esquelético % y kg, hueso % y kg, peso sin grasa, edad metabólica, TMB, agua % y kg, proteína % y kg
+const MED_CAMPOS = ['peso', 'imc', 'grasa', 'grasaKg', 'subcut', 'visceral', 'musculo', 'musculoKg', 'esq', 'esqKg', 'hueso', 'huesoKg', 'magra', 'edadMet', 'tmb', 'agua', 'aguaKg', 'prot', 'protKg'];
 const GYM_V = 2; // sube si cambia lo que se guarda de cada entreno: fuerza a releer todo el historial
 
 export default {
@@ -90,6 +95,26 @@ export default {
         for (const k of Object.keys(OBJ_DEF)) { const v = num(body[k]); if (v != null && v >= 0 && v < 100000) o[k] = v; }
         await env.OFICINA.put('objetivos', JSON.stringify(o));
         return reply(200, await gymView(env));
+      }
+      // ---------- Medidas y stats (báscula Renpho) ----------
+      if (m === 'GET' && path === '/api/medidas') return reply(200, (await env.OFICINA.get('medidas', 'json')) || { dias: {} });
+      if (m === 'POST' && path === '/api/medidas') {
+        const body = await readBody();
+        const lista = Array.isArray(body) ? body : Array.isArray(body.dias) ? body.dias : [body];
+        const med = (await env.OFICINA.get('medidas', 'json')) || { dias: {} };
+        let n = 0;
+        for (const d of lista.slice(0, 3000)) {
+          const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(d?.fecha || '').trim()) ? String(d.fecha).trim() : hoyLocal();
+          const row = { ...(med.dias[fecha] || {}) }; let algo = false;
+          for (const k of MED_CAMPOS) { const v = num(d?.[k]); if (v != null && v >= 0 && v < 10000) { row[k] = Math.round(v * 100) / 100; algo = true; } }
+          if (!algo) continue;
+          if (typeof d.hora === 'string' && /^\d{1,2}:\d{2}/.test(d.hora)) row.hora = d.hora.slice(0, 5);
+          row.fuente = String(d.fuente || row.fuente || 'renpho').slice(0, 20); row.act = new Date().toISOString();
+          med.dias[fecha] = row; n++;
+        }
+        if (body.borrar && /^\d{4}-\d{2}-\d{2}$/.test(body.borrar)) { delete med.dias[body.borrar]; n++; }
+        await env.OFICINA.put('medidas', JSON.stringify(med));
+        return reply(200, { ok: true, dias: n, total: Object.keys(med.dias).length });
       }
       if (m === 'POST' && path === '/api/salud') {
         const body = await readBody();

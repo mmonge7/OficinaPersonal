@@ -14,11 +14,9 @@ de Hevy una vez al día y recibe los datos del Apple Watch desde un Atajo de iOS
    - `ORIGENES` (tipo *Text*): `https://mmonge7.github.io`
    - `HEVY_KEY` (tipo *Secret*): tu clave de Hevy. Se saca en <https://hevy.com/settings?developer> (requiere Hevy Pro).
    Pulsa *Deploy* para guardarlas.
-6. **Lectura diaria de Hevy:** en el Worker → *Settings* → *Trigger Events* → *Add* → *Cron Triggers* → expresión
-   `0 5 * * *` (cada día a las 05:00 UTC, las 6:00 en España en invierno) → *Add*.
-6b. **Al momento (opcional, recomendado):** en <https://hevy.com/settings?developer> (desde el ordenador), en la URL de
-   avisos pon `https://oficina.<tu-cuenta>.workers.dev/api/hevy/aviso` y como token de autorización tu `APP_TOKEN`.
-   Así Hevy avisa al Worker cada vez que guardas un entreno y la oficina se actualiza sola.
+6. **Hevy al momento:** en <https://hevy.com/settings?developer> (desde el ordenador), en *Webhook URL* pon
+   `https://oficina.<tu-cuenta>.workers.dev/api/hevy/aviso` y en *Authorization header* tu `APP_TOKEN` → *Save webhook*.
+   Hevy avisa al Worker cada vez que guardas un entreno. (Si además quieres una lectura diaria, añade un Cron, p. ej. `0 5 * * *`.)
 7. **Comprobar:** abre `https://oficina.<tu-cuenta>.workers.dev/api/estado` en el navegador. Debe responder
    «Token no válido»: eso significa que funciona y que está protegido.
 8. **En la app:** toca el indicador de sincronización (bajo el título) → pon la dirección del Worker
