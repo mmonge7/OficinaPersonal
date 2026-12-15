@@ -13,6 +13,8 @@
  *   PUT  /api/gym/objetivos {...} → guarda tus objetivos (kcal, ejercicio, pie, pasos, gymSemana)
  *   GET  /api/medidas             → {dias: {fecha: {peso, imc, grasa, …}}} (báscula Renpho)
  *   POST /api/medidas {...}       → una medición o una lista (Atajo, CSV de Renpho, capturas); {borrar:"fecha"} borra un día
+ *   GET  /api/extras              → {items: [...], conf, act} (Consumos extra: alcohol, caprichos, cafeína, suplementos)
+ *   PUT  /api/extras {items, conf}→ junta por «act» como las tareas y devuelve el resultado
  *   POST /api/salud {...}         → lo manda el Atajo de iOS con los datos del Apple Watch de un día:
  *                                   {fecha:"2026-12-14", kcal, ejercicio, pie, pasos, fc, peso}
  *
@@ -115,6 +117,21 @@ export default {
         if (body.borrar && /^\d{4}-\d{2}-\d{2}$/.test(body.borrar)) { delete med.dias[body.borrar]; n++; }
         await env.OFICINA.put('medidas', JSON.stringify(med));
         return reply(200, { ok: true, dias: n, total: Object.keys(med.dias).length });
+      }
+      // ---------- Consumos extra ----------
+      if (m === 'GET' && path === '/api/extras') return reply(200, (await env.OFICINA.get('extras', 'json')) || { items: [] });
+      if (m === 'PUT' && path === '/api/extras') {
+        const body = await readBody();
+        if (!Array.isArray(body.items)) return reply(400, { error: 'Falta «items»' });
+        const st = (await env.OFICINA.get('extras', 'json')) || { items: [] };
+        const ok = (x) => valid(x) && /^\d{4}-\d{2}-\d{2}$/.test(x.f || '') && typeof x.tipo === 'string' && x.tipo.length <= 30;
+        const limite = new Date(Date.now() - 800 * 864e5).toISOString().slice(0, 10);
+        const items = merge(st.items, body.items.filter(ok)).filter((x) => x.f >= limite);
+        const c = body.conf && typeof body.conf === 'object' && typeof body.conf.act === 'string' ? body.conf : null;
+        const conf = c && (!st.conf || c.act > (st.conf.act || '')) ? c : st.conf;
+        const out = { items, conf, act: new Date().toISOString() };
+        await env.OFICINA.put('extras', JSON.stringify(out));
+        return reply(200, out);
       }
       if (m === 'POST' && path === '/api/salud') {
         const body = await readBody();

@@ -1,8 +1,8 @@
 // Guarda la app para que abra al instante y sin conexión. Los datos no pasan por aquí.
 // Cambia VERSION en cada publicación para que los dispositivos descarguen la nueva.
-const VERSION = 'oficina-v6';
+const VERSION = 'oficina-v7';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/main.js', 'js/store.js', 'js/rooms.js', 'js/icons.js', 'js/casa.js', 'js/gym.js', 'js/medidas.js',
+  'js/main.js', 'js/store.js', 'js/rooms.js', 'js/icons.js', 'js/casa.js', 'js/gym.js', 'js/medidas.js', 'js/extras.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
