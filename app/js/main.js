@@ -4,11 +4,25 @@ import * as S from './store.js';
 import { resumenCasa, CASA_URL } from './casa.js';
 import * as G from './gym.js';
 import * as M from './medidas.js';
+import * as X from './extras.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Tareas «virtuales» que salen solas de tus datos: cerrar los anillos (diaria) y los entrenos de la semana (semanal)
-function virt() {
+function virt() { return [...virtGym(), ...virtExtras()]; }
+function virtExtras() {
+  const v = []; const sups = X.misSups(); const c = X.conf();
+  if (sups.length) {
+    const dias = [...new Set(X.vivos().filter((x) => sups.includes(x.tipo)).map((x) => x.f))].filter((f) => sups.every((t) => X.vivos().some((x) => x.tipo === t && x.f === f)));
+    v.push({ id: 'v-sups', room: 'nut', item: 'extras', f: 'diaria', txt: 'Tomar los suplementos', done: dias, virt: true });
+  }
+  if (X.vivos().some((x) => X.T[x.tipo][2] !== 'sup')) {
+    const ok = X.semanas(12).filter((w) => w.ube <= c.ube && w.caprichos <= c.caprichos).map((w) => w.wk);
+    v.push({ id: 'v-topes', room: 'nut', item: 'extras', f: 'semanal', txt: 'Extras dentro de tus topes', done: ok, virt: true });
+  }
+  return v;
+}
+function virtGym() {
   const g = G.gym; if (!g) return [];
   const o = g.objetivos; const sal = g.salud || {}; const ent = g.entrenos || [];
   const anillos = Object.entries(sal).filter(([, d]) => d.kcal >= o.kcal && d.ejercicio >= o.ejercicio && d.pie >= o.pie).map(([k]) => k);
@@ -21,7 +35,7 @@ function virt() {
 }
 const all = () => [...S.live(), ...virt()];
 const of = (room, item) => all().filter((t) => t.room === room && (!item || t.item === item));
-let cur = null; let freq = 'diaria'; let casaInfo = null; let gymMsg = ''; const gymOpen = new Set(); let medMsg = ''; let medMet = 'peso'; let medRango = 90; let medDel = null;
+let cur = null; let freq = 'diaria'; let casaInfo = null; let gymMsg = ''; const gymOpen = new Set(); let medMsg = ''; let exMsg = ''; let exVer = 0; let medMet = 'peso'; let medRango = 90; let medDel = null;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2500); }
 
@@ -43,7 +57,7 @@ function rooms() {
     const p = pct(of(r.id)); const extra = r.id === 'hom' ? `<a class="it" href="${CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
     return `<section class="room ${r.cls}" style="--c:${r.c}"><h2><span class="n">${r.n}</span>${r.t}<span class="pct">${p}%</span></h2>
     <div class="bar"><i style="width:${p}%"></i></div>
-    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'gym' && G.gym ? gymResumen() : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
+    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
   }).join('');
 }
 
@@ -239,6 +253,76 @@ function medidasBlock() {
   const hist = `<details class="gcard"><summary><b>Historial</b><span>${ser.length} mediciones</span></summary><ul class="mhist">${[...ser].reverse().slice(0, 60).map((x) => `<li><span>${fechaCorta(x.fecha)}</span><b>${x.peso != null ? `${G.fmt(x.peso)} kg` : '—'}</b><em>${x.grasa != null ? `${G.fmt(x.grasa)} %` : ''}</em><button class="del" data-mdel="${esc(x.fecha)}" aria-label="Borrar la medición del ${fechaCorta(x.fecha)}">${medDel === x.fecha ? '¿Seguro?' : '×'}</button></li>`).join('')}</ul></details>`;
   return `<div class="gym">${hero}${kpis}${evo}${tabla}${hist}${imp}${pie}</div>`;
 }
+// ---------- Consumos extra ----------
+const eur = (v) => `${G.fmt(v, v % 1 ? 2 : 0)} €`;
+function exResumen() {
+  const w = X.deSemana(); const u = X.ube(w); const c = X.de(w, 'capricho').length; const hoy = X.de(X.delDia(), 'cafeina').length;
+  return [u ? `${G.fmt(u)} UBE` : '', c ? `${c} ${c === 1 ? 'capricho' : 'caprichos'}` : '', hoy ? `${hoy} ${hoy === 1 ? 'café' : 'cafés'} hoy` : ''].filter(Boolean).join(' · ') || 'Semana limpia';
+}
+function exMeter(lbl, v, tope, ud, c, nota = '') {
+  const p = tope ? Math.min(100, Math.round((100 * v) / tope)) : 0; const pasa = tope && v > tope;
+  return `<div class="meter${pasa ? ' over' : ''}" style="--m:${pasa ? 'var(--red)' : c}"><div class="mh"><span>${lbl}</span><b>${G.fmt(v, v % 1 ? 1 : 0)}<small>${tope ? ` / ${G.fmt(tope, 0)}` : ''} ${ud}</small></b></div><div class="bar"><i style="width:${tope ? p : 0}%"></i></div>${nota ? `<p class="hint">${nota}</p>` : ''}</div>`;
+}
+function extrasBlock() {
+  const c = X.conf(); const hoy = dayKey(); const dHoy = X.delDia(hoy); const cuenta = (t) => dHoy.filter((x) => x.tipo === t).length;
+  // 1 · Apuntar con un toque
+  const grupo = (g, col) => `<div class="xg"><h6>${X.GRUPOS[g]}</h6><div class="xb">${X.TIPOS.filter((t) => t[2] === g).map(([k, n]) => { const v = cuenta(k); return `<button type="button" data-xadd="${k}" style="--m:${col}"><span>${n}</span>${v ? `<b>${v}</b>` : ''}</button>`; }).join('')}</div></div>`;
+  const lista = dHoy.filter((x) => X.T[x.tipo][2] !== 'sup').sort((a, b) => (a.h < b.h ? 1 : -1));
+  const apuntar = `<div class="gcard"><h5>Apuntar <small>un toque por consumición, hoy</small></h5>${grupo('alcohol', '#8b5cf6')}${grupo('capricho', '#ff9f43')}${grupo('cafeina', '#a0632b')}
+    ${lista.length ? `<ul class="xlist">${lista.map((x) => `<li><em>${esc(x.h || '')}</em><span>${esc(X.T[x.tipo][1])}${X.tarde(x) ? ' <i class="chip down">tarde</i>' : ''}</span><small>${X.kc(x.tipo)} kcal · ${eur(X.eu(x.tipo))}</small><button class="del" data-xdel="${esc(x.id)}" aria-label="Quitar ${esc(X.T[x.tipo][1])}">×</button></li>`).join('')}</ul>` : '<p class="hint">Hoy no has apuntado nada.</p>'}</div>`;
+  // 2 · Suplementos
+  const lun = mondayOf(); const ult7 = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return dayKey(d); });
+  const sups = X.TIPOS.filter((t) => t[2] === 'sup');
+  const supCard = `<div class="gcard"><h5>Suplementos <small>toca para marcar el de hoy</small></h5><div class="xs">${sups.map(([k, n]) => { const on = cuenta(k) > 0; const n7 = ult7.filter((f) => X.vivos().some((x) => x.tipo === k && x.f === f)).length;
+      return `<button type="button" data-xsup="${k}" aria-pressed="${on}"><span>${n}</span><small>${n7} de 7 días</small><i class="dots">${ult7.map((f) => `<i class="${X.vivos().some((x) => x.tipo === k && x.f === f) ? 'on' : ''}${f === hoy ? ' now' : ''}"></i>`).join('')}</i></button>`; }).join('')}</div></div>`;
+  // 3 · Esta semana contra tus topes
+  const sem = X.deSemana(); const ube = X.ube(sem); const cap = X.de(sem, 'capricho').length; const cafHoy = X.de(dHoy, 'cafeina');
+  const mgHoy = cafHoy.reduce((a, x) => a + (X.T[x.tipo][5] || 0), 0); const tardeSem = X.de(sem, 'cafeina').filter(X.tarde).length;
+  const ss = X.semanas(5); const previas = ss.slice(0, 4).filter((w) => w.xs.length); const media = previas.length ? previas.reduce((a, w) => a + w.kcal, 0) / previas.length : null;
+  const kS = X.kcal(sem); const dias = Math.round((new Date(hoy) - lun) / 864e5) + 1;
+  const semCard = `<div class="gcard"><h5>Esta semana <small>de lunes a hoy</small></h5>
+    ${exMeter('Alcohol', ube, c.ube, 'UBE', '#8b5cf6', ube ? `${X.de(sem, 'alcohol').length} consumiciones · 1 UBE son 10 g de alcohol` : '')}
+    ${exMeter('Caprichos', cap, c.caprichos, '', '#ff9f43')}
+    ${exMeter('Cafeína hoy', cafHoy.length, c.cafes, 'cafés', '#a0632b', `${mgHoy} mg aprox.${tardeSem ? ` · ${tardeSem} esta semana después de las ${c.tarde}:00, y eso afecta al sueño` : ''}`)}
+    <div class="kpis"><div><b>${G.fmt(kS, 0)}<small> kcal</small></b><span>extra esta semana</span></div><div><b>${G.fmt(kS / dias, 0)}<small> /día</small></b><span>de media</span></div>${media != null ? `<div><b>${G.fmt(media, 0)}<small> kcal</small></b><span>media semanal antes</span></div>` : ''}</div></div>`;
+  // 4 · Gasto del mes
+  const mes = dayKey().slice(0, 7); const dPas = new Date(); dPas.setDate(1); dPas.setMonth(dPas.getMonth() - 1); const mesPas = dayKey(dPas).slice(0, 7);
+  const xm = X.delMes(mes); const gM = X.euros(xm); const gP = X.euros(X.delMes(mesPas));
+  const porG = Object.keys(X.GRUPOS).map((g) => [X.GRUPOS[g], X.euros(X.de(xm, g))]).filter(([, v]) => v);
+  const gasto = `<div class="gcard"><h5>Gasto <small>${new Date().toLocaleDateString('es-ES', { month: 'long' })}</small></h5>
+    ${c.gastoMes ? exMeter('Este mes', gM, c.gastoMes, '€', 'var(--amber)') : `<div class="kpis"><div><b>${eur(gM)}</b><span>este mes</span></div>${gP ? `<div><b>${eur(gP)}</b><span>el mes pasado</span></div>` : ''}</div>`}
+    ${porG.length ? `<ul class="mt x2">${porG.map(([n, v]) => `<li><span>${n}</span><b>${eur(v)}</b></li>`).join('')}</ul>` : ''}<p class="hint">Con los precios de «Topes y precios».</p></div>`;
+  // 5 · ¿Se nota en la báscula?
+  const ser = M.serie(); const ent = G.gym?.entrenos || [];
+  const pesoHasta = (f) => [...ser].reverse().find((m) => m.fecha <= f && m.peso != null);
+  const filas = X.semanas(8).map((w) => { const a = pesoHasta(w.fin); const b = pesoHasta(new Date(new Date(`${w.ini}T12:00`) - 864e5).toISOString().slice(0, 10));
+    const dp = a && b && a.fecha >= w.ini ? a.peso - b.peso : null; const gr = a && a.fecha >= w.ini ? a.grasa : null;
+    return { ...w, dp, gr, ent: ent.filter((e) => weekKey(new Date(e.ini)) === w.wk).length }; });
+  const conPeso = filas.filter((w) => w.dp != null && w.xs.length);
+  let lectura = 'Cuando tengas unas semanas con extras apuntados y mediciones de la báscula, aquí verás si las semanas con más extras se notan en el peso.';
+  if (conPeso.length >= 4) {
+    const orden = [...conPeso].sort((a, b) => a.kcal - b.kcal); const mitad = Math.floor(orden.length / 2);
+    const media2 = (xs) => xs.reduce((a, w) => a + w.dp, 0) / xs.length; const bajas = media2(orden.slice(0, mitad)); const altas = media2(orden.slice(-mitad));
+    lectura = `En las semanas con más extras tu peso cambió de media ${altas >= 0 ? '+' : '−'}${G.fmt(Math.abs(altas), 2)} kg, y en las de menos ${bajas >= 0 ? '+' : '−'}${G.fmt(Math.abs(bajas), 2)} kg.${altas - bajas > 0.2 ? ' Se nota.' : ' De momento no se nota mucho.'}`;
+  }
+  const fc = (f) => new Date(`${f}T12:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  const cruce = `<div class="gcard"><h5>¿Se nota en la báscula? <small>últimas 8 semanas</small></h5><div class="xt"><span>Semana</span><span>kcal extra</span><span>UBE</span><span>Capr.</span><span>Entrenos</span><span>Peso</span>
+    ${filas.reverse().map((w) => `<b>${fc(w.ini)}</b><em class="${w.kcal > 2000 ? 'down' : ''}">${w.xs.length ? G.fmt(w.kcal, 0) : '—'}</em><em class="${w.ube > c.ube ? 'down' : ''}">${w.ube ? G.fmt(w.ube) : '—'}</em><em class="${w.caprichos > c.caprichos ? 'down' : ''}">${w.caprichos || '—'}</em><em>${w.ent || '—'}</em><em class="${w.dp == null ? '' : w.dp > 0 ? 'down' : 'up'}">${w.dp == null ? '—' : `${w.dp > 0 ? '+' : w.dp < 0 ? '−' : ''}${G.fmt(Math.abs(w.dp))}`}</em>`).join('')}</div>
+    <p class="hint">${lectura}</p></div>`;
+  // 6 · Topes y precios
+  const ajustes = `<details class="gcard"><summary><b>Topes y precios</b><span>${G.fmt(c.ube, 0)} UBE y ${c.caprichos} caprichos a la semana, ${c.cafes} cafés al día</span></summary>
+    <form id="xConf" class="xconf"><label>UBE de alcohol a la semana<input name="ube" type="number" min="0" step="1" value="${c.ube}"></label>
+    <label>Caprichos a la semana<input name="caprichos" type="number" min="0" step="1" value="${c.caprichos}"></label>
+    <label>Cafés al día<input name="cafes" type="number" min="0" step="1" value="${c.cafes}"></label>
+    <label>Cafeína «tarde» desde las<input name="tarde" type="number" min="12" max="23" step="1" value="${c.tarde}"></label>
+    <label>Gasto máximo al mes, € (0 = sin tope)<input name="gastoMes" type="number" min="0" step="5" value="${c.gastoMes}"></label>
+    <div class="xp"><span></span><span>kcal</span><span>€</span>${X.TIPOS.map(([k, n]) => `<span>${n}</span><input name="k-${k}" type="number" min="0" step="1" value="${X.kc(k)}" aria-label="kcal de ${n}"><input name="e-${k}" type="number" min="0" step="0.05" value="${X.eu(k)}" aria-label="Precio de ${n}">`).join('')}</div>
+    <div class="row"><button class="btn" type="submit">Guardar</button></div></form>
+    <p class="hint">Referencia de Sanidad: por debajo de 2 UBE al día en hombres es consumo de menor riesgo, pero cuanto menos, mejor. Más de 400 mg de cafeína al día es demasiado.</p></details>`;
+  return `<div class="gym">${apuntar}${supCard}${semCard}${gasto}${cruce}${ajustes}${exMsg ? `<p class="hint">${esc(exMsg)}</p>` : ''}</div>`;
+}
+async function syncExtras() { try { await X.sync(); exMsg = ''; } catch (e) { exMsg = `Sin sincronizar: ${e.message}`; render(); } }
+
 async function loadMed() {
   if (!S.settings.servidor || !S.settings.token) return;
   try { await M.load(); medMsg = ''; } catch (e) { medMsg = e.message; }
@@ -257,7 +341,7 @@ function drawDlg(focus) {
   const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const a = of(r.id, it[0]);
   const order = { diaria: 0, semanal: 1, mensual: 2, unica: 3 }; a.sort((x, y) => order[x.f] - order[y.f]);
   $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t} · ${a.length ? `${pct(a)}% hecho` : 'Vacío'}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
-  <div class="db">${r.id === 'hom' ? casaBlock(it[0]) : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : `
+  <div class="db">${r.id === 'hom' ? casaBlock(it[0]) : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : it[0] === 'extras' ? `${extrasBlock()}</div>` : `
   <div class="freq" role="group" aria-label="Frecuencia">${Object.entries(FREQ).map(([k, v]) => `<button data-f="${k}" aria-pressed="${k === freq}">${v}</button>`).join('')}</div>
   <form class="add" data-room="${r.id}" data-item="${it[0]}"><input id="taskIn" placeholder="Añade una tarea u objetivo" aria-label="Nueva tarea" autocomplete="off"><button>Añadir</button></form>
   ${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : '<p class="empty">Vacío. Empieza con la primera tarea y elige cada cuánto la quieres hacer.</p>'}</div>`}`;
@@ -299,6 +383,9 @@ document.addEventListener('click', async (e) => {
     try { await G.traerHevy(); gymMsg = ''; toast('Hevy actualizado'); } catch (err) { gymMsg = err.message; }
     return render();
   }
+  if (b.dataset.xadd) { X.anadir(b.dataset.xadd); toast(`${X.T[b.dataset.xadd][1]} apuntado`); return render(); }
+  if (b.dataset.xdel) { X.quitar(b.dataset.xdel); return render(); }
+  if (b.dataset.xsup) { X.alternar(b.dataset.xsup); return render(); }
   if (b.dataset.mm) { medMet = b.dataset.mm; return drawDlg(); }
   if (b.dataset.mr) { medRango = Number(b.dataset.mr); return drawDlg(); }
   if (b.dataset.mdel) {
@@ -320,9 +407,15 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target;
+  if (f.id === 'xConf') {
+    const fd = new FormData(f); const n = (k) => Math.max(0, Number(fd.get(k)) || 0); const precios = {};
+    for (const [k] of X.TIPOS) { const kc = n(`k-${k}`); const e = n(`e-${k}`); if (kc !== X.T[k][3] || e !== X.T[k][4]) precios[k] = [kc, e]; }
+    X.guardarConf({ ube: n('ube'), caprichos: n('caprichos'), cafes: n('cafes'), tarde: Math.min(23, n('tarde') || 17), gastoMes: n('gastoMes'), precios });
+    toast('Topes guardados'); return render();
+  }
   if (f.id === 'setF') {
     S.saveSettings({ servidor: $('sSrv').value.trim(), token: $('sTok').value.trim(), casaServidor: $('sCsrv').value.trim(), casaToken: $('sCtok').value.trim() });
-    $('dlg').close(); S.sync(); loadCasa(); loadGym(); loadMed(); return;
+    $('dlg').close(); S.sync(); loadCasa(); loadGym(); loadMed(); syncExtras(); return;
   }
   const inp = f.querySelector('input'); const v = inp.value.trim(); if (!v) return;
   S.addTask({ room: f.dataset.room, item: f.dataset.item || 'urg', txt: v, f: f.dataset.room === 'urg' ? 'unica' : freq });
@@ -333,8 +426,8 @@ $('dlg').addEventListener('toggle', (e) => { const w = e.target.dataset?.w; if (
 
 async function loadCasa() { try { casaInfo = await resumenCasa(dayKey()); } catch (e) { casaInfo = { error: e.message }; } if (cur && !cur.settings) drawDlg(); }
 
-S.onChange(render);
-render(); S.sync(); loadCasa(); loadGym(); loadMed();
+S.onChange(render); X.onSync(render);
+render(); S.sync(); loadCasa(); loadGym(); loadMed(); syncExtras();
 setInterval(() => { if (document.visibilityState === 'visible') S.sync(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.sync(); render(); loadGym(); loadMed(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.sync(); render(); loadGym(); loadMed(); syncExtras(); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
