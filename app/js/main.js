@@ -174,6 +174,9 @@ function agendaBlock() {
   <p class="hint">Para crear o cambiar eventos, ${enlaceCasa('#/calendario', 'abre Casa')}.</p>`;
 }
 
+// Muebles de Home que solo enseñan lo de Casa: no se les añaden tareas (las que ya tuvieran se siguen viendo)
+const soloCasa = (room, item) => room === 'hom' && ['menu', 'agenda', 'compra'].includes(item);
+
 /** Resumen de Casa para la ficha de un mueble ('' si no hay nada que contar) */
 function casaResumen(room, item) {
   const i = C.info; if (!i) return '';
@@ -183,6 +186,7 @@ function casaResumen(room, item) {
     const es = eventosDe(new Date()); const now = Date.now(); const e = es.find((x) => !x.todoElDia && x.fin > now) || es.find((x) => x.todoElDia);
     return e ? `${e.todoElDia ? 'Hoy' : e.ini <= now ? 'Ahora' : hm(e.ini)}: ${e.titulo}` : 'Nada más hoy';
   }
+  if (item === 'compra' && i.compra) return i.compra.length ? `${i.compra.length} ${i.compra.length === 1 ? 'producto' : 'productos'}` : 'Lista vacía';
   if (item === 'menu') {
     const k = new Date().getHours() < 16 ? 'comida' : 'cena';
     const platos = i.dieta ? [...new Set(i.dieta.personas.map((p) => p.semana?.[D.diaSemana()]?.[k]).filter((t) => !D.vacia(t)).map(D.nombreToma))].join(' / ') : i.menu?.[dayKey()]?.[k];
@@ -438,8 +442,9 @@ function drawDlg(focus) {
   if (cur.settings) return;
   const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const a = of(r.id, it[0]);
   const order = { diaria: 0, semanal: 1, mensual: 2, unica: 3 }; a.sort((x, y) => order[x.f] - order[y.f]);
-  $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t} · ${a.length ? `${pct(a)}% hecho` : casaBlock(r.id, it[0]) ? 'Sin tareas' : 'Vacío'}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
-  <div class="db">${casaBlock(r.id, it[0]) ? `${casaBlock(r.id, it[0])}<h5 class="tsk">Tus tareas</h5>` : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : it[0] === 'extras' ? `${extrasBlock()}</div>` : `
+  const casa = casaBlock(r.id, it[0]); const solo = soloCasa(r.id, it[0]);
+  $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t}${a.length ? ` · ${pct(a)}% hecho` : solo ? '' : ` · ${casa ? 'Sin tareas' : 'Vacío'}`}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
+  <div class="db">${casa}${casa && (!solo || a.length) ? '<h5 class="tsk">Tus tareas</h5>' : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : it[0] === 'extras' ? `${extrasBlock()}</div>` : solo ? `${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : ''}</div>` : `
   <div class="freq" role="group" aria-label="Frecuencia">${Object.entries(FREQ).map(([k, v]) => `<button data-f="${k}" aria-pressed="${k === freq}">${v}</button>`).join('')}</div>
   <form class="add" data-room="${r.id}" data-item="${it[0]}"><input id="taskIn" placeholder="Añade una tarea u objetivo" aria-label="Nueva tarea" autocomplete="off"><button>Añadir</button></form>
   ${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : '<p class="empty">Vacío. Empieza con la primera tarea y elige cada cuánto la quieres hacer.</p>'}</div>`}`;
