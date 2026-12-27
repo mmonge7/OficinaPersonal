@@ -2,6 +2,8 @@
 // Cada tarea lleva «act» (última modificación). Al juntar dos copias gana la más reciente de cada tarea,
 // y las borradas quedan como «borrado» un tiempo para que el borrado llegue a todos los dispositivos.
 
+import { enSuSitio } from './rooms.js';
+
 const K_DATA = 'oficina.datos.v1';
 const K_SET = 'oficina.ajustes.v1';
 const TOMB_DAYS = 60;
@@ -20,7 +22,10 @@ const emit = () => listeners.forEach((fn) => fn());
 export const status = { state: 'local', msg: 'Solo en este dispositivo', at: 0 };
 const setStatus = (state, msg) => { Object.assign(status, { state, msg, at: Date.now() }); emit(); };
 
-export const live = () => data.tasks.filter((t) => !t.borrado);
+const vivas = () => data.tasks.filter((t) => !t.borrado).map(enSuSitio);
+export const live = () => vivas().filter((t) => !t.url);
+/** Enlaces guardados en un mueble. Viajan con las tareas ({url, txt}) para sincronizarse igual; no van en el repositorio, que es público */
+export const enlaces = (room, item) => vivas().filter((t) => t.url && t.room === room && t.item === item);
 const now = () => new Date().toISOString();
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -36,6 +41,13 @@ function commit() { put(K_DATA, data); emit(); schedulePush(); }
 export function addTask({ room, item, txt, f }) {
   data.tasks.push({ id: newId(), room, item, txt: String(txt).slice(0, 200), f, ok: false, done: [], creado: now(), act: now() });
   commit();
+}
+/** Guarda un enlace; devuelve false si la dirección no es https */
+export function addEnlace({ room, item, txt, url }) {
+  let u; try { u = new URL(url); } catch { return false; }
+  if (u.protocol !== 'https:') return false;
+  data.tasks.push({ id: newId(), room, item, txt: String(txt || u.hostname).slice(0, 200), url: u.href, f: 'unica', act: now() });
+  commit(); return true;
 }
 export function updateTask(id, fn) {
   const t = data.tasks.find((x) => x.id === id); if (!t) return;
@@ -77,8 +89,4 @@ export async function sync() {
   } catch (e) { setStatus('err', e.message); } finally { syncing = false; }
 }
 
-export function exportJson() { return JSON.stringify({ tasks: data.tasks }, null, 1); }
-export function importJson(txt) {
-  const j = JSON.parse(txt); if (!Array.isArray(j.tasks)) throw new Error('El JSON no trae «tasks»');
-  data.tasks = merge(data.tasks, j.tasks); commit();
-}
+export function importar(tasks) { data.tasks = merge(data.tasks, tasks); commit(); }

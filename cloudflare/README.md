@@ -1,7 +1,7 @@
 # Sincronizar la oficina con Cloudflare (gratis)
 
 Así la oficina tiene los mismos datos en el móvil, en el ordenador y para Claude. El mismo Worker lee tus entrenos
-de Hevy una vez al día y recibe los datos del Apple Watch desde un Atajo de iOS.
+de Hevy cada vez que guardas uno y recibe los datos del Apple Watch desde un Atajo de iOS.
 
 1. **Cuenta:** entra (o regístrate gratis) en <https://dash.cloudflare.com>.
 2. **Espacio KV:** menú izquierdo → *Storage & Databases* → *Workers KV* → *Create instance* → nombre `oficina` → *Create*.
@@ -25,7 +25,7 @@ de Hevy una vez al día y recibe los datos del Apple Watch desde un Atajo de iOS
 
 Cada día se guarda una copia del día anterior (`copia-AAAA-MM-DD`, 30 días) en el mismo KV.
 
-Todo esto cabe en el plan gratuito: una lectura de Hevy al día, unas pocas escrituras en KV y las visitas de la app.
+Todo esto cabe en el plan gratuito: una lectura de Hevy por entreno, unas pocas escrituras en KV y las visitas de la app.
 
 ## Apple Watch (Atajo de iOS)
 

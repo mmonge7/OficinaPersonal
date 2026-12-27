@@ -1,4 +1,4 @@
-import { ROOMS, FREQ, isDone, pct, dayKey, weekKey, mondayOf } from './rooms.js';
+import { ROOMS, OCULTOS, FREQ, isDone, pct, cuentan, existia, dayKey, weekKey, mondayOf } from './rooms.js';
 import { svg } from './icons.js';
 import * as S from './store.js';
 import * as C from './casa.js';
@@ -14,12 +14,15 @@ function virt() { return [...virtGym(), ...virtExtras()]; }
 function virtExtras() {
   const v = []; const sups = X.misSups(); const c = X.conf();
   if (sups.length) {
+    const primera = `${X.vivos().filter((x) => sups.includes(x.tipo)).map((x) => x.f).sort()[0]}T12:00`;
     const dias = [...new Set(X.vivos().filter((x) => sups.includes(x.tipo)).map((x) => x.f))].filter((f) => sups.every((t) => X.vivos().some((x) => x.tipo === t && x.f === f)));
-    v.push({ id: 'v-sups', room: 'nut', item: 'extras', f: 'diaria', txt: 'Tomar los suplementos', done: dias, virt: true });
+    v.push({ id: 'v-sups', room: 'nut', item: 'extras', f: 'diaria', txt: 'Tomar los suplementos', done: dias, virt: true, creado: primera });
   }
   if (X.vivos().some((x) => X.T[x.tipo][2] !== 'sup')) {
     const ok = X.semanas(12).filter((w) => w.ube <= c.ube && w.caprichos <= c.caprichos).map((w) => w.wk);
-    v.push({ id: 'v-topes', room: 'nut', item: 'extras', f: 'semanal', txt: 'Extras dentro de tus topes', done: ok, virt: true });
+    // Hasta el domingo no se sabe si la semana acaba dentro de los topes: mientras, ni suma ni resta. Si ya te has pasado, cuenta como fallada
+    const wk = weekKey(); const espera = ok.includes(wk) && new Date().getDay() !== 0; if (espera) ok.splice(ok.indexOf(wk), 1);
+    v.push({ id: 'v-topes', room: 'nut', item: 'extras', f: 'semanal', txt: 'Extras dentro de tus topes', done: ok, virt: true, espera });
   }
   return v;
 }
@@ -40,11 +43,32 @@ let cur = null; let freq = 'diaria'; let casaDia = null; let gymMsg = ''; const 
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2500); }
 
-function li(t, showF) {
+function li(t, showF, donde) {
   const done = isDone(t);
-  const tag = showF ? `<span class="tag">${FREQ[t.f]}</span>` : t.room === 'urg' && t.ok && t.resuelta ? `<span class="tag">${new Date(t.resuelta).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</span>` : '';
+  if (t.virt) return `<li class="${done ? 'ok' : ''}"><button class="chk" disabled aria-label="${done ? 'Hecha' : 'Sin hacer'}, se marca sola"></button><span>${esc(t.txt)}</span><span class="tag">${t.espera ? 'En curso' : 'Se marca sola'}</span></li>`;
+  const tag = donde ? `<span class="tag">${esc(donde)}</span>` : showF ? `<span class="tag">${FREQ[t.f]}</span>` : t.room === 'urg' && t.ok && t.resuelta ? `<span class="tag">${new Date(t.resuelta).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</span>` : '';
   return `<li class="${done ? 'ok' : ''}"><button class="chk" data-tog="${esc(t.id)}" aria-label="${done ? 'Desmarcar' : 'Marcar hecha'}"></button><span>${esc(t.txt)}</span>${tag}<button class="del" data-del="${esc(t.id)}" aria-label="Borrar">×</button></li>`;
 }
+
+// ---------- Mis tareas: las de todas las salas, por frecuencia ----------
+const todas = () => all().filter((t) => t.room !== 'urg');
+/** Las que tocan ahora: las repetidas y las únicas sin hacer */
+const pendientes = () => todas().filter((t) => t.f !== 'unica' || !t.ok);
+function tareasBlock() {
+  const xs = todas(); const sitio = (t) => { const r = ROOMS.find((x) => x.id === t.room); const it = r?.it.find((x) => x[0] === t.item); return t.room === 'gen' && t.item === 'tareas' ? '' : [r?.t, it?.[1]].filter(Boolean).join(' · '); };
+  const grupo = (f, tit) => {
+    const g = xs.filter((t) => t.f === f).sort((a, b) => isDone(a) - isDone(b)); if (!g.length) return '';
+    const c = cuentan(g);
+    return `<h5 class="tsk">${tit} <small class="hint">${c.filter((t) => isDone(t)).length} de ${c.length}</small></h5><ul class="tasks">${g.map((t) => li(t, false, sitio(t))).join('')}</ul>`;
+  };
+  return grupo('diaria', 'Hoy') + grupo('semanal', 'Esta semana') + grupo('mensual', 'Este mes') + grupo('unica', 'Una sola vez') || '<p class="empty">Sin tareas todavía. Las que añadas aquí o en cualquier sala aparecerán juntas.</p>';
+}
+
+function enlacesBlock(room, item) {
+  const xs = S.enlaces(room, item);
+  return `${xs.length ? `<ul class="links">${xs.map((t) => `<li><a href="${esc(/^https:/.test(t.url) ? t.url : '#')}" target="_blank" rel="noopener">${esc(t.txt)}</a><button class="del" data-del="${esc(t.id)}" aria-label="Borrar el enlace ${esc(t.txt)}">×</button></li>`).join('')}</ul>` : ''}`;
+}
+const nuevoEnlace = (room, item) => `<details class="masenl"><summary>Añadir un enlace</summary><form class="add" id="enlF" data-room="${room}" data-item="${item}"><input name="txt" placeholder="Nombre" aria-label="Nombre del enlace" autocomplete="off"><input name="url" type="url" inputmode="url" placeholder="https://…" aria-label="Dirección del enlace" autocomplete="off" required><button>Guardar</button></form></details>`;
 
 function rooms() {
   return ROOMS.map((r) => {
@@ -55,10 +79,10 @@ function rooms() {
       <form class="add" data-room="urg"><input id="urgIn" placeholder="Nueva urgencia" aria-label="Nueva urgencia" autocomplete="off"><button>Añadir</button></form>
       ${u.length ? `<ul class="ulist">${u.map((t) => li(t)).join('')}</ul>` : '<p class="empty">Nada urgente. Así se queda.</p>'}</section>`;
     }
-    const p = pct(of(r.id)); const extra = r.id === 'hom' ? `<a class="it" href="${C.CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
-    return `<section class="room ${r.cls}" style="--c:${r.c}"><h2><span class="n">${r.n}</span>${r.t}<span class="pct">${p}%</span></h2>
+    const p = pct(of(r.id)); const hay = cuentan(of(r.id)).length; const muebles = r.it.filter(([k]) => !OCULTOS.includes(`${r.id}/${k}`) || of(r.id, k).length || S.enlaces(r.id, k).length); const extra = r.id === 'hom' ? `<a class="it" href="${C.CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
+    return `<section class="room ${r.cls}" style="--c:${r.c}"><h2><span class="n">${r.n}</span>${r.t}<span class="pct">${hay ? `${p}%` : '—'}</span></h2>
     <div class="bar"><i style="width:${p}%"></i></div>
-    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : casaResumen(r.id, k) ? esc(casaResumen(r.id, k)) : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : (soloCasa(r.id, k) || k === 'nutricion') && !C.conectada() ? 'Casa sin conectar' : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
+    <div class="items">${muebles.map(([k, t, ic]) => { const a = cuentan(k === 'tareas' ? pendientes() : of(r.id, k)); const en = S.enlaces(r.id, k).length; return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : casaResumen(r.id, k) ? esc(casaResumen(r.id, k)) : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : (soloCasa(r.id, k) || k === 'nutricion') && !C.conectada() ? 'Casa sin conectar' : en ? `${en} ${en === 1 ? 'enlace' : 'enlaces'}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
   }).join('');
 }
 
@@ -69,17 +93,16 @@ function render() {
   $('fecha').textContent = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
   $('plan').innerHTML = rooms();
   const sy = $('sync'); sy.className = `sync ${S.status.state}`; sy.querySelector('span').textContent = S.status.msg;
-  $('needs').innerHTML = ROOMS.filter((r) => r.id !== 'urg').map((r) => { const a = of(r.id); const p = pct(a); return `<div class="need" style="--c:${r.c}"><span>${r.t}</span><div class="bar"><i style="width:${p}%"></i></div><em>${a.length ? `${p}%` : '—'}</em></div>`; }).join('');
   // Hoy: rutinas diarias. Semana: rutinas diarias de los días ya pasados + objetivos semanales.
-  const daily = all().filter((t) => t.f === 'diaria'); const weekly = all().filter((t) => t.f === 'semanal');
+  const daily = all().filter((t) => t.f === 'diaria'); const weekly = cuentan(all().filter((t) => t.f === 'semanal'));
   const dn = daily.filter((t) => isDone(t)).length;
   ring('d', daily.length ? Math.round((100 * dn) / daily.length) : 0, daily.length ? `${dn} de ${daily.length} rutinas` : 'Sin rutinas');
   const mon = mondayOf(d); const days = [...Array(7)].map((_, i) => { const x = new Date(mon); x.setDate(mon.getDate() + i); return dayKey(x); });
   const past = days.filter((k) => k <= td); const wk = weekKey(d);
-  const wDone = daily.reduce((s, t) => s + past.filter((k) => (t.done || []).includes(k)).length, 0) + weekly.filter((t) => (t.done || []).includes(wk)).length;
-  const wTot = daily.length * past.length + weekly.length;
+  const wDone = daily.reduce((s, t) => s + past.filter((k) => existia(t, k) && (t.done || []).includes(k)).length, 0) + weekly.filter((t) => (t.done || []).includes(wk)).length;
+  const wTot = daily.reduce((s, t) => s + past.filter((k) => existia(t, k)).length, 0) + weekly.length;
   ring('w', wTot ? Math.round((100 * wDone) / wTot) : 0, wTot ? `${wDone} de ${wTot}` : 'Sin datos');
-  $('week').innerHTML = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((l, i) => { const k = days[i]; const h = daily.length ? Math.round((100 * daily.filter((t) => (t.done || []).includes(k)).length) / daily.length) : 0; return `<div class="day${k === td ? ' now' : ''}" title="${h}%"><div class="col"><i style="height:${h}%"></i></div>${l}</div>`; }).join('');
+  $('week').innerHTML = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((l, i) => { const k = days[i]; const ds = daily.filter((t) => existia(t, k)); const h = ds.length ? Math.round((100 * ds.filter((t) => (t.done || []).includes(k)).length) / ds.length) : 0; return `<div class="day${k === td ? ' now' : ''}" title="${h}%"><div class="col"><i style="height:${h}%"></i></div>${l}</div>`; }).join('');
   // No repintar la ventana mientras escribes en ella (la sincronización llega cada minuto)
   if (cur && !(document.activeElement?.closest?.('#dlg') && document.activeElement.matches('input,textarea'))) drawDlg();
 }
@@ -440,14 +463,15 @@ async function loadGym() {
 function openItem(room, item) { cur = { room, item }; const dlg = $('dlg'); dlg.style.setProperty('--c', ROOMS.find((r) => r.id === room).c); drawDlg(true); if (!dlg.open) dlg.showModal(); }
 function drawDlg(focus) {
   if (cur.settings) return;
-  const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const a = of(r.id, it[0]);
+  const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const esTareas = it[0] === 'tareas'; const a = esTareas ? pendientes() : of(r.id, it[0]); const enl = enlacesBlock(r.id, it[0]);
+  const mias = a.filter((t) => !t.virt); const lista = mias.length ? `<ul class="tasks">${mias.map((t) => li(t, true)).join('')}</ul>` : ''; const mBlock = { gym: gymBlock, medidas: medidasBlock, extras: extrasBlock }[it[0]];
   const order = { diaria: 0, semanal: 1, mensual: 2, unica: 3 }; a.sort((x, y) => order[x.f] - order[y.f]);
   const casa = casaBlock(r.id, it[0]); const solo = soloCasa(r.id, it[0]);
-  $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t}${a.length ? ` · ${pct(a)}% hecho` : solo ? '' : ` · ${casa ? 'Sin tareas' : 'Vacío'}`}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
-  <div class="db">${casa}${casa && (!solo || a.length) ? '<h5 class="tsk">Tus tareas</h5>' : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : it[0] === 'extras' ? `${extrasBlock()}</div>` : solo ? `${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : ''}</div>` : `
+  $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t}${cuentan(a).length ? ` · ${pct(a)}% hecho` : solo ? '' : ` · ${casa ? 'Sin tareas' : 'Vacío'}`}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
+  <div class="db">${casa}${casa && (!solo || a.length) ? '<h5 class="tsk">Tus tareas</h5>' : ''}${mBlock ? `${lista ? `<h5 class="tsk">Tus tareas</h5>${lista}` : ''}${mBlock()}</div>` : solo ? `${lista}</div>` : `${enl}
   <div class="freq" role="group" aria-label="Frecuencia">${Object.entries(FREQ).map(([k, v]) => `<button data-f="${k}" aria-pressed="${k === freq}">${v}</button>`).join('')}</div>
   <form class="add" data-room="${r.id}" data-item="${it[0]}"><input id="taskIn" placeholder="Añade una tarea u objetivo" aria-label="Nueva tarea" autocomplete="off"><button>Añadir</button></form>
-  ${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : '<p class="empty">Vacío. Empieza con la primera tarea y elige cada cuánto la quieres hacer.</p>'}</div>`}`;
+  ${esTareas ? tareasBlock() : lista || `<p class="empty">${enl ? 'Sin tareas.' : 'Vacío.'} Añade la primera y elige cada cuánto la quieres hacer.</p>`}${nuevoEnlace(r.id, it[0])}</div>`}`;
   if (focus && $('taskIn') && matchMedia('(pointer:fine)').matches) $('taskIn').focus();
 }
 
@@ -505,13 +529,29 @@ document.addEventListener('click', async (e) => {
     } catch (err) { medMsg = `No se pudo importar: ${err.message}`; }
     return render();
   }
-  if (b.dataset.del) { S.removeTask(b.dataset.del); return toast('Tarea borrada'); }
-  if (b.id === 'exp') { try { await navigator.clipboard.writeText(S.exportJson()); toast('Copia copiada al portapapeles'); } catch { toast('No se pudo copiar'); } }
-  if (b.id === 'imp') { try { S.importJson(await navigator.clipboard.readText()); toast('Datos importados'); } catch (err) { toast(`No se pudo importar: ${err.message}`); } }
+  if (b.dataset.del) { const enl = b.closest('.links'); S.removeTask(b.dataset.del); return toast(enl ? 'Enlace borrado' : 'Tarea borrada'); }
+  if (b.id === 'exp') { try { await navigator.clipboard.writeText(JSON.stringify({ tasks: S.data.tasks, extras: X.copia(), medidas: M.serie() }, null, 1)); toast('Copia copiada al portapapeles'); } catch { toast('No se pudo copiar'); } }
+  if (b.id === 'imp') { try { toast(await importarCopia(await navigator.clipboard.readText())); } catch (err) { toast(`No se pudo importar: ${err.message}`); } }
 });
+
+/** Junta una copia de seguridad con lo que hay. De las mediciones solo entran los días que falten */
+async function importarCopia(txt) {
+  const j = JSON.parse(txt); if (!Array.isArray(j.tasks)) throw new Error('El JSON no trae «tasks»');
+  S.importar(j.tasks); if (j.extras) X.importar(j.extras);
+  if (j.medidas?.length) {
+    if (!S.settings.servidor || !S.settings.token) { render(); return 'Importado, salvo las medidas: necesitan el servidor'; }
+    await M.load(); const ya = new Set(M.serie().map((x) => x.fecha)); const faltan = j.medidas.filter((x) => x.fecha && !ya.has(x.fecha));
+    if (faltan.length) await M.enviar(faltan);
+  }
+  render(); return 'Datos importados';
+}
 
 document.addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target;
+  if (f.id === 'enlF') {
+    const fd = new FormData(f); document.activeElement?.blur();
+    return toast(S.addEnlace({ room: f.dataset.room, item: f.dataset.item, txt: String(fd.get('txt')).trim(), url: String(fd.get('url')).trim() }) ? 'Enlace guardado' : 'La dirección tiene que empezar por https://');
+  }
   if (f.id === 'xConf') {
     const fd = new FormData(f); const n = (k) => Math.max(0, Number(fd.get(k)) || 0); const precios = {};
     for (const [k] of X.TIPOS) { const kc = n(`k-${k}`); const e = n(`e-${k}`); if (kc !== X.T[k][3] || e !== X.T[k][4]) precios[k] = [kc, e]; }

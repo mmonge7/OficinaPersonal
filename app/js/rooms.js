@@ -3,23 +3,34 @@
 export const ROOMS = [
   { id: 'urg', n: '0', t: 'Urgente', c: 'var(--red)', cls: 'r0' },
   { id: 'gen', n: '1', t: 'General', c: 'var(--blue)', cls: 'r1', it: [
-    ['activos', 'Activos', 'home'], ['dia', 'Día', 'sun'], ['semana', 'Semana', 'week'], ['mes', 'Mes', 'month'],
-    ['logros', 'Logros del año', 'trophy'], ['finanzas', 'Finanzas', 'wallet']] },
+    ['tareas', 'Mis tareas', 'list'], ['finanzas', 'Finanzas', 'wallet'], ['logros', 'Logros del año', 'trophy']] },
   { id: 'nut', n: '2', t: 'NutriFit', c: 'var(--green)', cls: 'r2', it: [
     ['nutricion', 'Nutrición', 'apple'], ['gym', 'Gym y deporte', 'dumbbell'], ['medidas', 'Medidas y stats', 'ruler'],
     ['extras', 'Consumos extra', 'glass']] },
   { id: 'job', n: '3', t: 'Trabajo', c: 'var(--violet)', cls: 'r3', it: [
-    ['trabajo', 'Cómo va el trabajo', 'brief'], ['ingles', 'Inglés', 'chat'], ['it', 'Tecnologías IT', 'chip'],
-    ['ia', 'Formación en IA', 'spark'], ['linkedin', 'Recomendador LinkedIn', 'radar']] },
+    ['trabajo', 'Cómo va el trabajo', 'brief'], ['formacion', 'Formación', 'spark'], ['linkedin', 'Recomendador LinkedIn', 'radar']] },
   { id: 'inv', n: '4', t: 'Inversión', c: 'var(--amber)', cls: 'r4', it: [
-    ['bolsa', 'Bolsa', 'chart'], ['inmo', 'Inmobiliario y patrimonio', 'building'], ['coches', 'Coches', 'car'],
-    ['cripto', 'Bitcoin y cripto', 'coin'], ['bot', 'Bot de trading', 'bot']] },
+    ['patrimonio', 'Patrimonio', 'building'], ['bolsa', 'Bolsa y cripto', 'chart'], ['bot', 'Bot de trading', 'bot']] },
   { id: 'per', n: '5', t: 'Personal', c: 'var(--rose)', cls: 'r5', it: [
-    ['cercadillo', 'Web de Cercadillo', 'globe'], ['proyectos', 'Proyectos', 'puzzle'], ['ocio', 'Ocio y deporte', 'ball']] },
+    ['cercadillo', 'Web de Cercadillo', 'globe'], ['proyectos', 'Proyectos', 'puzzle'], ['ocio', 'Ocio', 'ball'], ['otros', 'Otros', 'box']] },
   { id: 'hom', n: '6', t: 'Home', c: 'var(--teal)', cls: 'r6', it: [
-    ['agenda', 'Agenda y eventos', 'cal'], ['menu', 'Menú', 'pot'], ['compra', 'Compra y tareas', 'cart'], ['luz', 'Luz', 'bolt']] },
-  { id: 'otr', n: '7', t: 'Otros', c: 'var(--slate)', cls: 'r7', it: [['otros', 'Otros', 'box']] },
+    ['agenda', 'Agenda y eventos', 'cal'], ['menu', 'Menú', 'pot'], ['compra', 'Compra', 'cart'], ['luz', 'Luz', 'bolt']] },
 ];
+// Muebles que solo se enseñan cuando tienen algo dentro
+export const OCULTOS = ['hom/luz'];
+
+// Muebles que ya no existen → dónde están ahora sus tareas. No borres entradas: hay tareas guardadas con las claves antiguas.
+const MOVIDOS = {
+  'gen/dia': 'gen/tareas', 'gen/semana': 'gen/tareas', 'gen/mes': 'gen/tareas',
+  'gen/activos': 'inv/patrimonio', 'inv/inmo': 'inv/patrimonio', 'inv/coches': 'inv/patrimonio', 'inv/cripto': 'inv/bolsa',
+  'job/ingles': 'job/formacion', 'job/it': 'job/formacion', 'job/ia': 'job/formacion',
+  'otr/otros': 'per/otros', 'nut/salud': 'nut/gym',
+};
+/** La tarea en su mueble actual (sin cambiar lo guardado) */
+export function enSuSitio(t) {
+  const a = MOVIDOS[`${t.room}/${t.item}`]; if (!a) return t;
+  const [room, item] = a.split('/'); return { ...t, room, item };
+}
 
 export const FREQ = { diaria: 'Diaria', semanal: 'Semanal', mensual: 'Mensual', unica: 'Única' };
 
@@ -37,5 +48,9 @@ export const periodKey = (f, d = new Date()) => (f === 'diaria' ? dayKey(d) : f 
 
 /** ¿Está hecha en su periodo actual? Las únicas, si se marcaron; las demás, si se hicieron este día/semana/mes. */
 export const isDone = (t, d = new Date()) => (t.f === 'unica' ? !!t.ok : (t.done || []).includes(periodKey(t.f, d)));
-export const pct = (list) => (list.length ? Math.round((100 * list.filter((t) => isDone(t)).length) / list.length) : 0);
+/** Las que cuentan para los porcentajes: todas menos las que aún no se pueden dar por cumplidas ni por falladas */
+export const cuentan = (list) => list.filter((t) => !t.espera);
+export const pct = (list) => { const xs = cuentan(list); return xs.length ? Math.round((100 * xs.filter((t) => isDone(t)).length) / xs.length) : 0; };
+/** ¿Existía ya esta rutina el día [k] (AAAA-MM-DD)? */
+export const existia = (t, k) => !t.creado || dayKey(new Date(t.creado)) <= k;
 export const mondayOf = (d = new Date()) => { const m = new Date(d); m.setHours(0, 0, 0, 0); m.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return m; };
