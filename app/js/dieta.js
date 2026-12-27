@@ -7,7 +7,7 @@ export const DIAS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabad
 export const NOMBRE_DIA = { lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado', domingo: 'Domingo' };
 export const TOMAS = { desayuno: 'Desayuno', media_manana: 'Media mañana', comida: 'Comida', merienda: 'Merienda', cena: 'Cena', precama: 'Pre cama' };
 // Hasta qué hora «toca» cada toma
-export const HASTA = [['desayuno', 10.5], ['media_manana', 13.5], ['comida', 16.5], ['merienda', 19.5], ['cena', 22.5], ['precama', 24]];
+const HASTA = [['desayuno', 10.5], ['media_manana', 13.5], ['comida', 16.5], ['merienda', 19.5], ['cena', 22.5], ['precama', 24]];
 
 export const diaSemana = (d = new Date()) => DIAS[(d.getDay() + 6) % 7];
 export const vacia = (t) => !t || t.tipo === 'vacio';

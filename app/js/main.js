@@ -1,6 +1,5 @@
-import { ROOMS, FREQ, isDone, cuentan, dayKey, weekKey, mondayOf } from './rooms.js';
-import { mueble } from './muebles.js';
-import { recorrido } from './hoy.js';
+import { ROOMS, FREQ, isDone, cuentan, existia, dayKey, weekKey, mondayOf } from './rooms.js';
+import { svg } from './icons.js';
 import * as S from './store.js';
 import * as C from './casa.js';
 import * as D from './dieta.js';
@@ -71,49 +70,31 @@ function enlacesBlock(room, item) {
 }
 const nuevoEnlace = (room, item) => `<details class="masenl"><summary>Añadir un enlace</summary><form class="add" id="enlF" data-room="${room}" data-item="${item}"><input name="txt" placeholder="Nombre" aria-label="Nombre del enlace" autocomplete="off"><input name="url" type="url" inputmode="url" placeholder="https://…" aria-label="Dirección del enlace" autocomplete="off" required><button>Guardar</button></form></details>`;
 
-// ---------- el plano ----------
-const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-/** Lo que se lee debajo de un mueble y si tiene algo para hoy («on»: se enciende con el color de su sala) */
-function estado(room, k) {
-  const quedan = cuentan(k === 'tareas' ? pendientes() : of(room, k)).filter((t) => !isDone(t)).length; const pend = quedan ? plural(quedan, 'pendiente', 'pendientes') : '';
-  const casa = casaResumen(k);
-  if (casa) return casa;
-  if (k === 'gym' && G.gym) return gymResumen();
-  if (k === 'extras' && X.vivos().length) return { txt: exResumen(), on: !!quedan };
-  if (k === 'medidas' && M.serie().length) return { txt: medResumen(), on: false };
-  if (pend) return { txt: pend, on: true };
-  if (soloCasa(k) && !C.conectada()) return { txt: 'Casa sin conectar', on: false };
-  const en = S.enlaces(room, k).length;
-  return { txt: en ? plural(en, 'enlace', 'enlaces') : '', on: false };
-}
-
 function rooms() {
-  const ficha = (k, n, e, abre) => `<${abre} class="it${e.on ? ' on' : ''}">${mueble(k)}<i class="pt"></i><span>${n}</span>${e.txt ? `<small>${esc(e.txt)}</small>` : ''}</${abre.split(' ')[0]}>`;
   return ROOMS.map((r) => {
-    const its = r.it.map(([k, t, corto]) => ficha(k, corto || t, estado(r.id, k), `button data-room="${r.id}" data-item="${k}"`));
-    if (r.id === 'gen') its.push(ficha('casa', 'Abrir Casa', { txt: '', on: false }, `a href="${C.CASA_URL}" target="_blank" rel="noopener"`));
-    return `<section class="room ${r.id}" style="--n:${its.length}"><i class="puerta"></i><i class="ramal"></i><h2><span class="n">${r.n}</span>${r.t}</h2><div class="items">${its.join('')}</div></section>`;
+    const extra = r.id === 'gen' ? `<a class="it" href="${C.CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
+    return `<section class="room ${r.cls}" style="--c:${r.c}"><h2><span class="n">${r.n}</span>${r.t}</h2>
+    <div class="items">${r.it.map(([k, t, ic]) => { const a = cuentan(k === 'tareas' ? pendientes() : of(r.id, k)); const en = S.enlaces(r.id, k).length; return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : casaResumen(k) ? esc(casaResumen(k)) : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : soloCasa(k) && !C.conectada() ? 'Casa sin conectar' : en ? `${en} ${en === 1 ? 'enlace' : 'enlaces'}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
   }).join('');
 }
 
-/** El pasillo: la línea de tu día */
-function pasillo() {
-  const i = C.info; const g = G.gym; const P = g && G.plan(g); const hoy = dayKey(); const w = (g?.entrenos || []).find((x) => G.dia(x) === hoy);
-  const falta = P?.toca && G.semana(g.entrenos || []).n < (P.objetivo || g.objetivos.gymSemana);
-  const persona = miPlan(); const k = i?.dieta?.personas?.length ? null : i?.menu?.[hoy];
-  const d = recorrido({ eventos: i?.agenda ? eventosDe(new Date()) : [], persona, menu: k, entreno: w ? { t: w.t, hecho: +new Date(w.ini) } : falta ? { t: P.toca.t } : null });
-  if (!d.total) return `<p class="nada">${C.conectada() ? (i ? 'Hoy no tienes nada apuntado.' : 'Leyendo tu día…') : 'Conecta Casa en Ajustes para ver aquí las comidas y los eventos del día.'}</p>`;
-  const parada = (p, cls, lbl) => `<button class="st ${cls}" data-room="${p.room}" data-item="${p.item}"><small>${esc(lbl)}</small><i class="pt"></i><span>${esc(p.txt)}</span></button>`;
-  const act = d.act ? parada(d.act, 'act', `${d.act.ahora ? 'Ahora' : 'Siguiente'} · ${d.act.lbl}`) : '<p class="st act fin"><small>Ahora</small><i class="pt"></i><span>Nada más por hoy</span></p>';
-  return `<i class="hecho"></i>${d.pasada ? parada(d.pasada, 'pas', d.pasada.lbl) : ''}${act}${d.sig.map((p, j) => parada(p, `s${j + 1}`, p.lbl + (d.mas && j === d.sig.length - 1 ? ` · y ${d.mas} más` : ''))).join('')}`;
-}
+function ring(p, v, txt) { $(`${p}Ring`).style.setProperty('--p', v); $(`${p}Pct`).textContent = `${v}%`; $(`${p}Txt`).textContent = txt; }
 
 function render() {
-  $('fecha').textContent = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
-  $('plan').innerHTML = `<section class="pasillo" aria-label="Tu día">${pasillo()}</section><i class="hueco"></i>${rooms()}`;
+  const d = new Date(); const td = dayKey(d);
+  $('fecha').textContent = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('plan').innerHTML = rooms();
   const sy = $('sync'); sy.className = `sync ${S.status.state}`; sy.querySelector('span').textContent = S.status.msg;
-  const daily = all().filter((t) => t.f === 'diaria'); $('hoy').hidden = !daily.length;
-  $('hoy').textContent = `${daily.filter((t) => isDone(t)).length} de ${daily.length} hoy`;
+  // Hoy: rutinas diarias. Semana: rutinas diarias de los días ya pasados + objetivos semanales.
+  const daily = all().filter((t) => t.f === 'diaria'); const weekly = cuentan(all().filter((t) => t.f === 'semanal'));
+  const dn = daily.filter((t) => isDone(t)).length;
+  ring('d', daily.length ? Math.round((100 * dn) / daily.length) : 0, daily.length ? `${dn} de ${daily.length} rutinas` : 'Sin rutinas');
+  const mon = mondayOf(d); const days = [...Array(7)].map((_, i) => { const x = new Date(mon); x.setDate(mon.getDate() + i); return dayKey(x); });
+  const past = days.filter((k) => k <= td); const wk = weekKey(d);
+  const wDone = daily.reduce((s, t) => s + past.filter((k) => existia(t, k) && (t.done || []).includes(k)).length, 0) + weekly.filter((t) => (t.done || []).includes(wk)).length;
+  const wTot = daily.reduce((s, t) => s + past.filter((k) => existia(t, k)).length, 0) + weekly.length;
+  ring('w', wTot ? Math.round((100 * wDone) / wTot) : 0, wTot ? `${wDone} de ${wTot}` : 'Sin datos');
+  $('week').innerHTML = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((l, i) => { const k = days[i]; const ds = daily.filter((t) => existia(t, k)); const h = ds.length ? Math.round((100 * ds.filter((t) => (t.done || []).includes(k)).length) / ds.length) : 0; return `<div class="day${k === td ? ' now' : ''}" title="${h}%"><div class="col"><i style="height:${h}%"></i></div>${l}</div>`; }).join('');
   // No repintar la ventana mientras escribes en ella (la sincronización llega cada minuto)
   if (cur && !(document.activeElement?.closest?.('#dlg') && document.activeElement.matches('input,textarea'))) drawDlg();
 }
@@ -218,21 +199,21 @@ function agendaBlock() {
 // Muebles que solo enseñan lo de Casa: no se les añaden tareas (las que ya tuvieran se siguen viendo)
 const soloCasa = (item) => ['nutricion', 'agenda', 'compra'].includes(item);
 
-/** Lo que cuenta Casa de un mueble: { txt, on }, o null si no hay nada que contar */
+/** Resumen de Casa para la ficha de un mueble ('' si no hay nada que contar) */
 function casaResumen(item) {
-  const i = C.info; if (!i) return null;
-  if (item === 'nutricion' && miPlan()) { const t = D.tocaAhora(miPlan()); return t ? { txt: D.nombreToma(t.toma), on: true } : { txt: 'Nada más hoy', on: false }; }
+  const i = C.info; if (!i) return '';
+  if (item === 'nutricion' && miPlan()) { const t = D.tocaAhora(miPlan()); return t ? `${D.TOMAS[t.k]}: ${D.nombreToma(t.toma)}` : 'Hoy ya no queda nada pautado'; }
   if (item === 'agenda' && i.agenda?.hayCalendarios) {
     const es = eventosDe(new Date()); const now = Date.now(); const e = es.find((x) => !x.todoElDia && x.fin > now) || es.find((x) => x.todoElDia);
-    return e ? { txt: `${e.todoElDia ? 'Hoy' : e.ini <= now ? 'Ahora' : hm(e.ini)} ${e.titulo}`, on: true } : { txt: 'Nada más hoy', on: false };
+    return e ? `${e.todoElDia ? 'Hoy' : e.ini <= now ? 'Ahora' : hm(e.ini)}: ${e.titulo}` : 'Nada más hoy';
   }
-  if (item === 'compra' && i.compra) return i.compra.length ? { txt: plural(i.compra.length, 'producto', 'productos'), on: true } : { txt: 'Lista vacía', on: false };
+  if (item === 'compra' && i.compra) return i.compra.length ? `${i.compra.length} ${i.compra.length === 1 ? 'producto' : 'productos'}` : 'Lista vacía';
   if (item === 'nutricion') { // sin plan propio elegido: el menú de casa
     const k = new Date().getHours() < 16 ? 'comida' : 'cena';
     const platos = i.dieta ? [...new Set(i.dieta.personas.map((p) => p.semana?.[D.diaSemana()]?.[k]).filter((t) => !D.vacia(t)).map(D.nombreToma))].join(' / ') : i.menu?.[dayKey()]?.[k];
-    return platos ? { txt: platos, on: true } : null;
+    return platos ? `${D.TOMAS[k]}: ${platos}` : '';
   }
-  return null;
+  return '';
 }
 
 // ---------- Gym y deporte (Hevy + Apple Watch) ----------
@@ -240,7 +221,7 @@ function gymResumen() {
   const g = G.gym; const p = G.plan(g); const hoy = dayKey();
   const w = (g.entrenos || []).find((x) => G.dia(x) === hoy);
   const s = G.semana(g.entrenos || []); const meta = p?.objetivo || g.objetivos.gymSemana;
-  return w ? { txt: `${w.t} ✓`, on: false } : p?.toca && s.n < meta ? { txt: `Toca: ${p.toca.t}`, on: true } : { txt: `${s.n} de ${meta} entrenos`, on: false };
+  return w ? `Hoy: ${esc(w.t)} ✓ · ${s.n}/${meta} sem.` : p?.toca ? `Toca: ${esc(p.toca.t)} · ${s.n}/${meta} sem.` : `${s.n} de ${meta} entrenos esta semana`;
 }
 
 function meter(lbl, v, meta, ud, c) {
@@ -477,14 +458,14 @@ async function loadGym() {
   render();
 }
 
-function openItem(room, item) { cur = { room, item }; const dlg = $('dlg'); dlg.className = room; drawDlg(true); if (!dlg.open) dlg.showModal(); }
+function openItem(room, item) { cur = { room, item }; const dlg = $('dlg'); dlg.style.setProperty('--c', ROOMS.find((r) => r.id === room).c); drawDlg(true); if (!dlg.open) dlg.showModal(); }
 function drawDlg(focus) {
   if (cur.settings) return;
   const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const esTareas = it[0] === 'tareas'; const a = esTareas ? pendientes() : of(r.id, it[0]); const enl = enlacesBlock(r.id, it[0]);
   const mias = a.filter((t) => !t.virt); const lista = mias.length ? `<ul class="tasks">${mias.map((t) => li(t, true)).join('')}</ul>` : ''; const mBlock = { gym: gymBlock, medidas: medidasBlock, extras: extrasBlock }[it[0]];
   const order = { diaria: 0, semanal: 1, mensual: 2, unica: 3 }; a.sort((x, y) => order[x.f] - order[y.f]);
   const casa = casaBlock(it[0]); const solo = soloCasa(it[0]);
-  $('dlgIn').innerHTML = `<div class="dh">${mueble(it[0])}<div><h4>${it[1]}</h4><p>${r.t}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
+  $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
   <div class="db">${solo || mBlock ? `${solo ? casa : ''}${enl}${lista ? `<h5 class="tsk">Tus tareas</h5>${lista}` : ''}${mBlock ? mBlock() : ''}</div>` : `${enl}
   <div class="freq" role="group" aria-label="Frecuencia">${Object.entries(FREQ).map(([k, v]) => `<button data-f="${k}" aria-pressed="${k === freq}">${v}</button>`).join('')}</div>
   <form class="add" data-room="${r.id}" data-item="${it[0]}"><input id="taskIn" placeholder="Añade una tarea u objetivo" aria-label="Nueva tarea" autocomplete="off"><button>Añadir</button></form>
@@ -494,8 +475,8 @@ function drawDlg(focus) {
 
 // ---------- ajustes ----------
 function openSettings() {
-  cur = { settings: true }; const s = S.settings; const dlg = $('dlg'); dlg.className = 'gen';
-  $('dlgIn').innerHTML = `<div class="dh"><div><h4>Ajustes</h4><p>${esc(S.status.msg)}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
+  cur = { settings: true }; const s = S.settings; const dlg = $('dlg'); dlg.style.setProperty('--c', 'var(--blue)');
+  $('dlgIn').innerHTML = `<div class="dh">${svg('chip')}<div><h4>Ajustes</h4><p>${esc(S.status.msg)}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
   <form class="db" id="setF">
    <p class="hint">Sincronización: la dirección de tu Worker «oficina» de Cloudflare y su token (guía en el README).</p>
    <label class="f">Servidor de la oficina<input id="sSrv" type="url" inputmode="url" placeholder="https://oficina.tu-cuenta.workers.dev" value="${esc(s.servidor)}"></label>
@@ -511,8 +492,7 @@ function openSettings() {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'sync') return openSettings();
-  if (b.id === 'hoy') return openItem('gen', 'tareas');
-  if (b.closest('#plan')) return openItem(b.dataset.room, b.dataset.item);
+  if (b.classList.contains('it')) return openItem(b.dataset.room, b.dataset.item);
   if (b.id === 'cls') return $('dlg').close();
   if (b.dataset.cdia) { casaDia = b.dataset.cdia; return drawDlg(); }
   if (b.dataset.nut) { nutVista = b.dataset.nut; return drawDlg(); }
