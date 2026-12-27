@@ -9,7 +9,7 @@ const TOMB_DAYS = 60;
 const get = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin espacio */ } };
 
-export const settings = { servidor: '', token: '', casaServidor: '', casaToken: '', ...(get(K_SET) || {}) };
+export const settings = { servidor: '', token: '', casaServidor: '', casaToken: '', casaPersona: '', ...(get(K_SET) || {}) };
 export function saveSettings(s) { Object.assign(settings, s); put(K_SET, settings); }
 
 export let data = { tasks: [], ...(get(K_DATA) || {}) };
