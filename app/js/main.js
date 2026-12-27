@@ -58,7 +58,7 @@ function rooms() {
     const p = pct(of(r.id)); const extra = r.id === 'hom' ? `<a class="it" href="${C.CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
     return `<section class="room ${r.cls}" style="--c:${r.c}"><h2><span class="n">${r.n}</span>${r.t}<span class="pct">${p}%</span></h2>
     <div class="bar"><i style="width:${p}%"></i></div>
-    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : casaResumen(r.id, k) ? esc(casaResumen(r.id, k)) : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
+    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : casaResumen(r.id, k) ? esc(casaResumen(r.id, k)) : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : (soloCasa(r.id, k) || k === 'nutricion') && !C.conectada() ? 'Casa sin conectar' : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
   }).join('');
 }
 
@@ -537,4 +537,14 @@ render(); S.sync(); loadCasa(); loadGym(); loadMed(); syncExtras();
 setInterval(() => { if (document.visibilityState === 'visible') S.sync(); }, 60000);
 setInterval(() => { if (document.visibilityState === 'visible') loadCasa(); }, 5 * 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.sync(); render(); loadCasa(); loadGym(); loadMed(); syncExtras(); } });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Versión nueva: se busca al abrir y al volver a la app, y se carga sola en cuanto no tengas nada abierto o a medio escribir
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker; let nueva = false;
+  const ocupado = () => $('dlg').open || $('urgIn')?.value;
+  const recargar = () => { if (nueva && !ocupado()) { nueva = false; location.reload(); } };
+  if (sw.controller) sw.addEventListener('controllerchange', () => { nueva = true; recargar(); });
+  $('dlg').addEventListener('close', () => setTimeout(recargar, 1500)); // deja salir antes lo que se estuviera guardando
+  sw.register('sw.js').then((reg) => document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { recargar(); reg.update().catch(() => {}); }
+  })).catch(() => {});
+}
