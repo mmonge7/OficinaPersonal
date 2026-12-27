@@ -34,6 +34,13 @@ export function quitar(idx) { const x = ex.items.find((i) => i.id === idx); if (
 export function alternar(tipo, f = dayKey()) { const x = vivos().find((i) => i.tipo === tipo && i.f === f); if (x) quitar(x.id); else anadir(tipo, f); }
 export function guardarConf(c) { ex.conf = { ...conf(), ...c, act: now() }; save(); pronto(); }
 
+export const copia = () => ({ items: ex.items, conf: ex.conf || null });
+/** Junta una copia de seguridad con lo que hay: gana la versión más reciente de cada registro */
+export function importar(c) {
+  ex = { items: merge(ex.items, c.items || []), conf: c.conf && (!ex.conf || (c.conf.act || '') > (ex.conf.act || '')) ? c.conf : ex.conf };
+  save(); pronto();
+}
+
 // ---------- sincronización ----------
 function merge(a = [], b = []) { const m = new Map(); for (const t of [...a, ...b]) { const o = m.get(t.id); if (!o || (t.act || '') > (o.act || '')) m.set(t.id, t); } return [...m.values()]; }
 let timer = null; let oyente = () => {};

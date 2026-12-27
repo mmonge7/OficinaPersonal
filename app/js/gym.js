@@ -1,5 +1,5 @@
 // Sala NutriFit → Gym y deporte: entrenos de Hevy y anillos del Apple Watch, leídos del Worker de la oficina.
-// Hevy lo lee el Worker una vez al día (o al pulsar «Traer de Hevy»); el Watch lo manda un Atajo de iOS.
+// Hevy avisa al Worker al guardar un entreno (o se lee al pulsar «Traer de Hevy»); el Watch lo manda un Atajo de iOS.
 import { settings } from './store.js';
 import { dayKey, mondayOf } from './rooms.js';
 

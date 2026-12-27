@@ -6,17 +6,18 @@ apunto tareas y objetivos con su frecuencia (diaria, semanal, mensual o única).
 | Sala | Muebles |
 |---|---|
 | 0 · Urgente | Lo urgente, con abiertas y resueltas |
-| 1 · General | Activos, Día, Semana, Mes, Logros del año, Finanzas |
-| 2 · NutriFit | Nutrición, Gym y deporte, Medidas y stats, Salud, Consumos extra |
-| 3 · Trabajo | Cómo va el trabajo, Inglés, Tecnologías IT, Formación en IA, Recomendador LinkedIn |
-| 4 · Inversión | Bolsa, Inmobiliario y patrimonio, Coches, Bitcoin y cripto, Bot de trading |
-| 5 · Personal | Web de Cercadillo, Proyectos, Ocio y deporte |
-| 6 · Home | Agenda y eventos, Menú, Compra y tareas, Luz (+ enlace a Casa) |
-| 7 · Otros | Otros |
+| 1 · General | Mis tareas (las de todas las salas, por frecuencia), Finanzas, Logros del año |
+| 2 · NutriFit | Nutrición, Gym y deporte, Medidas y stats, Consumos extra |
+| 3 · Trabajo | Cómo va el trabajo, Formación, Recomendador LinkedIn |
+| 4 · Inversión | Patrimonio, Bolsa y cripto, Bot de trading |
+| 5 · Personal | Web de Cercadillo, Proyectos, Ocio, Otros |
+| 6 · Home | Agenda y eventos, Menú, Compra (+ enlace a Casa). Luz sale cuando tenga algo dentro |
 
 - **% de cada sala:** tareas hechas en su periodo actual (las diarias hoy, las semanales esta semana…).
 - **Hoy:** rutinas diarias hechas hoy. **Semana:** rutinas diarias de los días ya pasados + objetivos semanales.
-- Las salas y muebles se cambian en [`app/js/rooms.js`](app/js/rooms.js).
+- Las rutinas cuentan desde el día en que las creas. «Extras dentro de tus topes» no cuenta hasta el domingo, salvo que ya te hayas pasado.
+- **Enlaces:** cada mueble puede guardar enlaces a tus paneles. Se sincronizan con las tareas y no van en el repositorio.
+- Las salas y muebles se cambian en [`app/js/rooms.js`](app/js/rooms.js). Si quitas un mueble, apunta en `MOVIDOS` adónde van sus tareas.
 
 ## Cómo funciona
 
@@ -27,8 +28,8 @@ dispositivo y, si lo configuras, se sincronizan con un Worker de Cloudflare prop
 Nutrición) y el menú, la agenda de los próximos 7 días y la compra (Home). Solo lee: nada de la oficina se manda a Casa.
 Los calendarios se leen con [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0, `app/vendor/`).
 
-**Gym y deporte** (sala NutriFit) muestra tus entrenos de **Hevy** (el Worker los lee una vez al día con la API de
-Hevy Pro, o al pulsar *Traer de Hevy*) y tu actividad del **Apple Watch** (moverse, ejercicio, de pie, pasos), que manda
+**Gym y deporte** (sala NutriFit) muestra tus entrenos de **Hevy** (el Worker los lee con la API de Hevy
+Pro cada vez que guardas un entreno, o al pulsar *Traer de Hevy*) y tu actividad del **Apple Watch** (moverse, ejercicio, de pie, pasos), que manda
 un [Atajo de iOS](cloudflare/atajo-ios.md). Verás los anillos de hoy frente a tus objetivos, los últimos 7 días,
 entrenos y volumen de la semana, tus últimos entrenos y tus récords (1RM estimado).
 
