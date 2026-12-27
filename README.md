@@ -11,10 +11,12 @@ apunto tareas y objetivos con su frecuencia (diaria, semanal, mensual o única).
 | 4 · Inversión | Patrimonio, Bolsa y cripto, Bot de trading |
 | 5 · Personal | Web de Cercadillo, Proyectos, Ocio, Otros |
 
-- **Hoy** (arriba): rutinas diarias hechas hoy. **Semana:** rutinas diarias de los días ya pasados + objetivos semanales.
+- **El plano:** cada sala tiene su línea de color y cada mueble es una parada. Se enciende el que tiene algo para hoy; el resto queda en gris.
+- **El pasillo** es tu día: comidas del plan, eventos con hora y el entreno que toca (en el móvil, lo de ahora y lo siguiente).
+- **«2 de 5 hoy»** (arriba): rutinas diarias hechas hoy. Al tocarlo se abre Mis tareas.
 - Las rutinas cuentan desde el día en que las creas. «Extras dentro de tus topes» no cuenta hasta el domingo, salvo que ya te hayas pasado.
 - **Enlaces:** cada mueble puede guardar enlaces a tus paneles. Se sincronizan con las tareas y no van en el repositorio.
-- Las salas y muebles se cambian en [`app/js/rooms.js`](app/js/rooms.js). Si quitas un mueble, apunta en `MOVIDOS` adónde van sus tareas.
+- Las salas y muebles se cambian en [`app/js/rooms.js`](app/js/rooms.js) y se dibujan en [`app/js/muebles.js`](app/js/muebles.js). Si quitas un mueble, apunta en `MOVIDOS` adónde van sus tareas.
 
 ## Cómo funciona
 
