@@ -22,7 +22,10 @@ apunto tareas y objetivos con su frecuencia (diaria, semanal, mensual o única).
 
 Web app instalable (PWA) en GitHub Pages, como Casa. Los datos **no van en el repositorio**: se guardan en el
 dispositivo y, si lo configuras, se sincronizan con un Worker de Cloudflare propio ([guía](cloudflare/README.md)).
-La sala Home puede leer el menú y la compra de Casa con su mismo servidor y token.
+
+**Casa:** con el servidor y el token de Casa (Ajustes), la oficina enseña tu plan de la nutricionista (NutriFit →
+Nutrición) y el menú, la agenda de los próximos 7 días y la compra (Home). Solo lee: nada de la oficina se manda a Casa.
+Los calendarios se leen con [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0, `app/vendor/`).
 
 **Gym y deporte** (sala NutriFit) muestra tus entrenos de **Hevy** (el Worker los lee una vez al día con la API de
 Hevy Pro, o al pulsar *Traer de Hevy*) y tu actividad del **Apple Watch** (moverse, ejercicio, de pie, pasos), que manda

@@ -1,7 +1,8 @@
 import { ROOMS, FREQ, isDone, pct, dayKey, weekKey, mondayOf } from './rooms.js';
 import { svg } from './icons.js';
 import * as S from './store.js';
-import { resumenCasa, CASA_URL } from './casa.js';
+import * as C from './casa.js';
+import * as D from './dieta.js';
 import * as G from './gym.js';
 import * as M from './medidas.js';
 import * as X from './extras.js';
@@ -35,7 +36,7 @@ function virtGym() {
 }
 const all = () => [...S.live(), ...virt()];
 const of = (room, item) => all().filter((t) => t.room === room && (!item || t.item === item));
-let cur = null; let freq = 'diaria'; let casaInfo = null; let gymMsg = ''; const gymOpen = new Set(); let medMsg = ''; let exMsg = ''; let exVer = 0; let medMet = 'peso'; let medRango = 90; let medDel = null;
+let cur = null; let freq = 'diaria'; let casaDia = null; let gymMsg = ''; const gymOpen = new Set(); let medMsg = ''; let exMsg = ''; let exVer = 0; let medMet = 'peso'; let medRango = 90; let medDel = null;
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2500); }
 
@@ -54,10 +55,10 @@ function rooms() {
       <form class="add" data-room="urg"><input id="urgIn" placeholder="Nueva urgencia" aria-label="Nueva urgencia" autocomplete="off"><button>Añadir</button></form>
       ${u.length ? `<ul class="ulist">${u.map((t) => li(t)).join('')}</ul>` : '<p class="empty">Nada urgente. Así se queda.</p>'}</section>`;
     }
-    const p = pct(of(r.id)); const extra = r.id === 'hom' ? `<a class="it" href="${CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
+    const p = pct(of(r.id)); const extra = r.id === 'hom' ? `<a class="it" href="${C.CASA_URL}" target="_blank" rel="noopener">${svg('home')}<span>Abrir Casa</span><small>Calendario con Esther</small></a>` : '';
     return `<section class="room ${r.cls}" style="--c:${r.c}"><h2><span class="n">${r.n}</span>${r.t}<span class="pct">${p}%</span></h2>
     <div class="bar"><i style="width:${p}%"></i></div>
-    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
+    <div class="items">${r.it.map(([k, t, ic]) => { const a = of(r.id, k); return `<button class="it" data-room="${r.id}" data-item="${k}">${svg(ic)}<span>${t}</span><small>${k === 'medidas' && M.serie().length ? medResumen() : k === 'extras' && X.vivos().length ? exResumen() : k === 'gym' && G.gym ? gymResumen() : casaResumen(r.id, k) ? esc(casaResumen(r.id, k)) : a.length ? `${a.filter((x) => isDone(x)).length} de ${a.length}` : 'Vacío'}</small></button>`; }).join('')}${extra}</div></section>`;
   }).join('');
 }
 
@@ -84,13 +85,110 @@ function render() {
 }
 
 // ---------- ventana de cada mueble ----------
-function casaBlock(item) {
-  if (!['menu', 'compra', 'agenda'].includes(item)) return '';
-  if (!casaInfo) return `<p class="hint">Conecta Casa en Ajustes para ver aquí ${item === 'menu' ? 'el menú de hoy' : item === 'compra' ? 'lo que falta en la compra' : 'la agenda'}. <a href="${CASA_URL}" target="_blank" rel="noopener">Abrir Casa</a></p>`;
-  if (casaInfo.error) return `<p class="hint">${esc(casaInfo.error)}</p>`;
-  if (item === 'menu') return `<div class="casa"><div class="ev"><b>Comida</b>${esc(casaInfo.menu?.comida || 'Sin apuntar')}</div><div class="ev"><b>Cena</b>${esc(casaInfo.menu?.cena || 'Sin apuntar')}</div></div>`;
-  if (item === 'compra') return `<div class="casa"><div class="ev"><b>${casaInfo.compra?.length ?? 0}</b>productos en la lista</div>${(casaInfo.compra || []).slice(0, 8).map((i) => `<div class="ev"><b></b>${esc(i.producto)}</div>`).join('')}</div>`;
-  return `<p class="hint">La agenda completa está en <a href="${CASA_URL}#/calendario" target="_blank" rel="noopener">Casa</a>; aquí apunta tus pendientes de casa.</p>`;
+const enlaceCasa = (ruta, txt) => `<a href="${C.CASA_URL}${ruta}" target="_blank" rel="noopener">${txt}</a>`;
+const hm = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+const miPlan = () => { const ps = C.info?.dieta?.personas || []; return ps.length === 1 ? ps[0] : ps.find((p) => p.id === S.settings.casaPersona); };
+
+function casaBlock(room, item) {
+  const que = room === 'nut' && item === 'nutricion' ? 'dieta' : room === 'hom' && ['menu', 'compra', 'agenda'].includes(item) ? item : null;
+  if (!que) return '';
+  if (!C.conectada()) return `<p class="hint">Conecta Casa en Ajustes para ver aquí ${{ dieta: 'tu plan de la nutricionista', menu: 'el menú', compra: 'lo que falta en la compra', agenda: 'la agenda' }[que]}. ${enlaceCasa('', 'Abrir Casa')}</p>`;
+  const i = C.info; // El menú sale del plan de la nutricionista y, si Casa no tiene ninguno (null), del que se escribe a mano
+  const fuente = que === 'menu' && i?.dieta !== null ? 'dieta' : que;
+  const err = i?.errores?.[fuente]; const hay = i?.[fuente] !== undefined;
+  if (!hay) return `<p class="hint">${esc(err || 'Leyendo Casa…')}</p>`;
+  const aviso = err ? `<p class="hint">${esc(err)}. Esto es la última copia.</p>` : '';
+  return aviso + { dieta: dietaBlock, menu: menuBlock, compra: compraBlock, agenda: agendaBlock }[que]();
+}
+
+function compraBlock() {
+  const xs = C.info.compra;
+  return `<div class="casa"><div class="ev"><b>${xs.length}</b>${xs.length === 1 ? 'producto' : 'productos'} en la lista</div>${xs.slice(0, 8).map((i) => `<div class="ev"><b></b>${esc(i.producto)}</div>`).join('')}</div>`;
+}
+
+// ---------- Menú y nutrición (plan de la nutricionista de Casa) ----------
+function diasTabs() {
+  const hoy = D.diaSemana(); const sel = casaDia || hoy;
+  return `<div class="freq dias" role="group" aria-label="Día de la semana">${D.DIAS.map((d) => `<button type="button" data-cdia="${d}" aria-pressed="${d === sel}" aria-label="${D.NOMBRE_DIA[d]}${d === hoy ? ', hoy' : ''}"${d === hoy ? ' class="now"' : ''}>${D.NOMBRE_DIA[d].slice(0, 3)}</button>`).join('')}</div>`;
+}
+function cicloAviso() {
+  const n = D.diasDeCiclo(C.info.dieta);
+  return n != null && n <= 7 ? `<p class="hint aviso">${n < 0 ? 'El ciclo de este plan ya ha terminado: toca pedir el nuevo.' : n === 0 ? 'El ciclo de este plan acaba hoy.' : `El ciclo de este plan acaba en ${n} ${n === 1 ? 'día' : 'días'}.`}</p>` : '';
+}
+const ingredientes = (xs) => (xs?.length ? `<ul class="ing">${xs.map((x) => `<li><span>${esc(x.ingrediente)}</span><b>${esc(D.cantidad(x))}</b></li>`).join('')}</ul>` : '');
+function tomaDetalle(t) {
+  if (t.tipo === 'elegir') return ingredientes(t.opciones);
+  return `${t.libre ? '<p class="hint">Libre: a tu gusto.</p>' : ingredientes(t.ingredientes)}${Array.isArray(t.postre) && t.postre.length ? `<p class="hint">Postre</p>${ingredientes(t.postre)}` : ''}${t.nota ? `<p class="hint">${esc(t.nota)}</p>` : ''}`;
+}
+
+function dietaBlock() {
+  const plan = C.info.dieta;
+  if (!plan) return `<p class="hint">En Casa no hay ningún plan de la nutricionista cargado. Se carga en ${enlaceCasa('#/ajustes', 'los Ajustes de Casa')}.</p>`;
+  const quien = plan.personas.length > 1 ? `<div class="freq" role="group" aria-label="Tu plan">${plan.personas.map((p) => `<button type="button" data-cper="${esc(p.id)}" aria-pressed="${p === miPlan()}">${esc(p.nombre)}</button>`).join('')}</div>` : '';
+  const yo = miPlan();
+  if (!yo) return `<div class="gcard"><h5>¿Cuál es tu plan?</h5>${quien}<p class="hint">Se recuerda en este dispositivo.</p></div>`;
+  const hoy = D.diaSemana(); const dia = casaDia || hoy; const ahora = D.tocaAhora(yo);
+  const tomas = Object.entries(D.TOMAS).filter(([k]) => !D.vacia(yo.semana?.[dia]?.[k])).map(([k, n]) => {
+    const t = yo.semana[dia][k]; const ya = dia === hoy && ahora?.k === k;
+    return `<div class="gcard${ya ? ' hoy' : ''}"><h5><small>${n}</small>${esc(D.nombreToma(t))}${ya ? ' <span class="chip up">Ahora toca</span>' : ''}${k === 'comida' && D.llevaTupper(yo, dia) ? ' <span class="chip eq">Tupper</span>' : ''}</h5>${tomaDetalle(t)}</div>`;
+  }).join('');
+  return `<div class="gym">${cicloAviso()}${diasTabs()}${tomas || '<p class="hint">Este día no tiene nada pautado.</p>'}${quien}</div>`;
+}
+
+function menuBlock() {
+  const plan = C.info.dieta;
+  if (plan) {
+    const dia = casaDia || D.diaSemana(); const tup = plan.personas.filter((p) => D.llevaTupper(p, dia)).map((p) => esc(p.nombre));
+    const filas = Object.entries(D.TOMAS).map(([k, n]) => {
+      const ps = plan.personas.filter((p) => !D.vacia(p.semana?.[dia]?.[k])); if (!ps.length) return '';
+      const platos = ps.map((p) => D.nombreToma(p.semana[dia][k])); const igual = ps.length === plan.personas.length && new Set(platos).size === 1;
+      return `<div class="ev"><b>${n}</b><span>${igual ? esc(platos[0]) : ps.map((p, i) => `<small>${esc(p.nombre)}</small> ${esc(platos[i])}`).join('<br>')}</span></div>`;
+    }).join('');
+    return `${cicloAviso()}${diasTabs()}<div class="casa">${filas || '<p class="hint">Este día no tiene nada pautado.</p>'}</div>${tup.length ? `<p class="hint">Tupper: ${tup.join(' y ')}.</p>` : ''}<p class="hint">Tus cantidades están en NutriFit, en Nutrición.</p>`;
+  }
+  // Sin plan: el menú que se escribe a mano en Casa, de hoy a dentro de seis días
+  const d0 = new Date(); const dias = [...Array(7)].map((_, i) => { const d = new Date(d0); d.setDate(d0.getDate() + i); return d; });
+  return dias.map((d, i) => { const m = C.info.menu?.[dayKey(d)]; if (i && !m) return '';
+    return `<div class="casa"><h5 class="tsk">${nombreDia(d, i)}</h5><div class="ev"><b>Comida</b><span>${esc(m?.comida || 'Sin apuntar')}</span></div><div class="ev"><b>Cena</b><span>${esc(m?.cena || 'Sin apuntar')}</span></div></div>`; }).join('');
+}
+
+// ---------- Agenda (calendarios de Casa) ----------
+const nombreDia = (d, i) => { const t = i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric' }); return t[0].toUpperCase() + t.slice(1); };
+const eventosDe = (d) => { const a = new Date(d); a.setHours(0, 0, 0, 0); const b = new Date(a); b.setDate(a.getDate() + 1); return (C.info?.agenda?.eventos || []).filter((e) => e.ini < +b && e.fin > +a); };
+function horaDe(e, d) {
+  if (e.todoElDia) return 'Todo el día';
+  const a = new Date(d); a.setHours(0, 0, 0, 0); const b = new Date(a); b.setDate(a.getDate() + 1);
+  if (e.ini < +a) return e.fin >= +b ? 'Todo el día' : `Hasta ${hm(e.fin)}`;
+  return hm(e.ini);
+}
+function agendaBlock() {
+  const A = C.info.agenda; const now = Date.now();
+  if (!A.hayCalendarios) return `<p class="hint">Casa no tiene calendarios conectados. ${enlaceCasa('#/calendario', 'Abrir Casa')}</p>`;
+  const d0 = new Date(); const ult = new Date(A.desde); ult.setDate(ult.getDate() + 6);
+  const dias = [...Array(7)].map((_, i) => { const d = new Date(d0); d.setHours(0, 0, 0, 0); d.setDate(d0.getDate() + i); return d; }).filter((d) => d <= ult);
+  return `${A.avisos.length ? `<p class="hint aviso">No se pudo leer: ${esc(A.avisos.join(', '))}.</p>` : ''}<div class="ag">${dias.map((d, i) => {
+    const es = eventosDe(d);
+    return `<section${i ? '' : ' class="now"'}><h5>${nombreDia(d, i)}</h5>${es.length ? `<ul>${es.map((e) => {
+      const ya = !e.todoElDia && e.ini <= now && e.fin > now && !i;
+      return `<li class="${!e.todoElDia && e.fin <= now ? 'past' : ''}" style="--m:${e.color}"><b>${horaDe(e, d)}</b><div><span>${esc(e.titulo)}</span>${ya ? ' <span class="chip up">Ahora</span>' : ''}<small>${esc([!e.todoElDia && e.ini >= +d ? `hasta ${hm(e.fin)}` : '', e.lugar, e.tipo || e.cal].filter(Boolean).join(' · '))}</small></div></li>`; }).join('')}</ul>` : '<p class="hint">Libre</p>'}</section>`; }).join('')}</div>
+  <p class="hint">Para crear o cambiar eventos, ${enlaceCasa('#/calendario', 'abre Casa')}.</p>`;
+}
+
+/** Resumen de Casa para la ficha de un mueble ('' si no hay nada que contar) */
+function casaResumen(room, item) {
+  const i = C.info; if (!i) return '';
+  if (room === 'nut' && item === 'nutricion' && miPlan()) { const t = D.tocaAhora(miPlan()); return t ? `${D.TOMAS[t.k]}: ${D.nombreToma(t.toma)}` : 'Hoy ya no queda nada pautado'; }
+  if (room !== 'hom') return '';
+  if (item === 'agenda' && i.agenda?.hayCalendarios) {
+    const es = eventosDe(new Date()); const now = Date.now(); const e = es.find((x) => !x.todoElDia && x.fin > now) || es.find((x) => x.todoElDia);
+    return e ? `${e.todoElDia ? 'Hoy' : e.ini <= now ? 'Ahora' : hm(e.ini)}: ${e.titulo}` : 'Nada más hoy';
+  }
+  if (item === 'menu') {
+    const k = new Date().getHours() < 16 ? 'comida' : 'cena';
+    const platos = i.dieta ? [...new Set(i.dieta.personas.map((p) => p.semana?.[D.diaSemana()]?.[k]).filter((t) => !D.vacia(t)).map(D.nombreToma))].join(' / ') : i.menu?.[dayKey()]?.[k];
+    return platos ? `${D.TOMAS[k]}: ${platos}` : '';
+  }
+  return '';
 }
 
 // ---------- Gym y deporte (Hevy + Apple Watch) ----------
@@ -340,8 +438,8 @@ function drawDlg(focus) {
   if (cur.settings) return;
   const r = ROOMS.find((x) => x.id === cur.room); const it = r.it.find((x) => x[0] === cur.item); const a = of(r.id, it[0]);
   const order = { diaria: 0, semanal: 1, mensual: 2, unica: 3 }; a.sort((x, y) => order[x.f] - order[y.f]);
-  $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t} · ${a.length ? `${pct(a)}% hecho` : 'Vacío'}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
-  <div class="db">${r.id === 'hom' ? casaBlock(it[0]) : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : it[0] === 'extras' ? `${extrasBlock()}</div>` : `
+  $('dlgIn').innerHTML = `<div class="dh">${svg(it[2])}<div><h4>${it[1]}</h4><p>${r.t} · ${a.length ? `${pct(a)}% hecho` : casaBlock(r.id, it[0]) ? 'Sin tareas' : 'Vacío'}</p></div><button class="x" id="cls" aria-label="Cerrar">×</button></div>
+  <div class="db">${casaBlock(r.id, it[0]) ? `${casaBlock(r.id, it[0])}<h5 class="tsk">Tus tareas</h5>` : ''}${it[0] === 'gym' ? `${gymBlock()}</div>` : it[0] === 'medidas' ? `${medidasBlock()}</div>` : it[0] === 'extras' ? `${extrasBlock()}</div>` : `
   <div class="freq" role="group" aria-label="Frecuencia">${Object.entries(FREQ).map(([k, v]) => `<button data-f="${k}" aria-pressed="${k === freq}">${v}</button>`).join('')}</div>
   <form class="add" data-room="${r.id}" data-item="${it[0]}"><input id="taskIn" placeholder="Añade una tarea u objetivo" aria-label="Nueva tarea" autocomplete="off"><button>Añadir</button></form>
   ${a.length ? `<ul class="tasks">${a.map((t) => li(t, true)).join('')}</ul>` : '<p class="empty">Vacío. Empieza con la primera tarea y elige cada cuánto la quieres hacer.</p>'}</div>`}`;
@@ -356,7 +454,7 @@ function openSettings() {
    <p class="hint">Sincronización: la dirección de tu Worker «oficina» de Cloudflare y su token (guía en el README).</p>
    <label class="f">Servidor de la oficina<input id="sSrv" type="url" inputmode="url" placeholder="https://oficina.tu-cuenta.workers.dev" value="${esc(s.servidor)}"></label>
    <label class="f">Token<input id="sTok" type="password" autocomplete="off" value="${esc(s.token)}"></label>
-   <p class="hint">Casa (opcional): la misma dirección y token que tiene Casa en sus Ajustes, para ver el menú y la compra en la sala Home.</p>
+   <p class="hint">Casa (opcional): la misma dirección y token que tiene Casa en sus Ajustes, para ver aquí tu plan de nutrición, el menú, la agenda y la compra. La oficina solo lee de Casa: no le manda nada.</p>
    <label class="f">Servidor de Casa<input id="sCsrv" type="url" inputmode="url" value="${esc(s.casaServidor)}"></label>
    <label class="f">Token de Casa<input id="sCtok" type="password" autocomplete="off" value="${esc(s.casaToken)}"></label>
    <div class="row"><button class="btn" type="submit">Guardar y sincronizar</button><button class="btn ghost" type="button" id="exp">Copiar copia de seguridad</button><button class="btn ghost" type="button" id="imp">Importar</button></div>
@@ -369,6 +467,8 @@ document.addEventListener('click', async (e) => {
   if (b.id === 'sync') return openSettings();
   if (b.classList.contains('it')) return openItem(b.dataset.room, b.dataset.item);
   if (b.id === 'cls') return $('dlg').close();
+  if (b.dataset.cdia) { casaDia = b.dataset.cdia; return drawDlg(); }
+  if (b.dataset.cper) { S.saveSettings({ casaPersona: b.dataset.cper }); return render(); }
   if (b.dataset.f) { freq = b.dataset.f; return drawDlg(); }
   if (b.dataset.tog) {
     return S.updateTask(b.dataset.tog, (t) => {
@@ -414,6 +514,7 @@ document.addEventListener('submit', (e) => {
     toast('Topes guardados'); return render();
   }
   if (f.id === 'setF') {
+    if ($('sCsrv').value.trim() !== S.settings.casaServidor || $('sCtok').value.trim() !== S.settings.casaToken) C.olvidar();
     S.saveSettings({ servidor: $('sSrv').value.trim(), token: $('sTok').value.trim(), casaServidor: $('sCsrv').value.trim(), casaToken: $('sCtok').value.trim() });
     $('dlg').close(); S.sync(); loadCasa(); loadGym(); loadMed(); syncExtras(); return;
   }
@@ -421,13 +522,14 @@ document.addEventListener('submit', (e) => {
   S.addTask({ room: f.dataset.room, item: f.dataset.item || 'urg', txt: v, f: f.dataset.room === 'urg' ? 'unica' : freq });
   const n = $(f.dataset.room === 'urg' ? 'urgIn' : 'taskIn'); if (n) { n.value = ''; n.focus(); }
 });
-$('dlg').addEventListener('close', () => { cur = null; });
+$('dlg').addEventListener('close', () => { cur = null; casaDia = null; });
 $('dlg').addEventListener('toggle', (e) => { const w = e.target.dataset?.w; if (w) { if (e.target.open) gymOpen.add(w); else gymOpen.delete(w); } }, true);
 
-async function loadCasa() { try { casaInfo = await resumenCasa(dayKey()); } catch (e) { casaInfo = { error: e.message }; } if (cur && !cur.settings) drawDlg(); }
+async function loadCasa() { await C.cargarCasa(); render(); }
 
 S.onChange(render); X.onSync(render);
 render(); S.sync(); loadCasa(); loadGym(); loadMed(); syncExtras();
 setInterval(() => { if (document.visibilityState === 'visible') S.sync(); }, 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.sync(); render(); loadGym(); loadMed(); syncExtras(); } });
+setInterval(() => { if (document.visibilityState === 'visible') loadCasa(); }, 5 * 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { S.sync(); render(); loadCasa(); loadGym(); loadMed(); syncExtras(); } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
