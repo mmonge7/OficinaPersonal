@@ -341,6 +341,26 @@ function lineChart(pts, k) {
   return `<div class="lc"><svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-label="Evolución de ${MD[k][1]}"><polyline points="${d}"/>${pts.map((p) => `<circle cx="${X(p.fecha).toFixed(1)}" cy="${Y(p[k]).toFixed(1)}" r="3.5"><title>${fechaCorta(p.fecha)}: ${G.fmt(p[k], dec)} ${u}</title></circle>`).join('')}</svg>
     <div class="lcy"><span>${G.fmt(hi, dec)}</span><span>${G.fmt(lo, dec)}</span></div><div class="lcx"><span>${fechaCorta(pts[0].fecha)}</span><span>${fechaCorta(pts.at(-1).fecha)}</span></div></div>`;
 }
+/** ¿Hay entre dos mediciones un cambio de modo de la báscula? Se nota en que la grasa salta 5 puntos o más con casi el mismo peso */
+const cambioModo = (ser, desde) => ser.some((x, i) => i && x.fecha > desde && x.grasa != null && ser[i - 1].grasa != null
+  && Math.abs(x.grasa - ser[i - 1].grasa) >= 5 && Math.abs((x.peso ?? 0) - (ser[i - 1].peso ?? 0)) < 2);
+/** Valores reales de la última medición, la anterior y la de hace un mes. El color dice si desde esa fecha se ha mejorado */
+function tablaMetricas(ser, u, prev, mes) {
+  const cols = [['Anterior', prev], ['Hace un mes', mes !== prev && mes]].filter(([, x]) => x).map(([t, x]) => [t, x, cambioModo(ser, x.fecha)]);
+  const val = (x, k) => x[k].toLocaleString('es-ES', { minimumFractionDigits: MD[k][4], maximumFractionDigits: MD[k][4] });
+  const celda = (k, x, otroModo) => {
+    if (x[k] == null) return '<td class="dl eq">—</td>';
+    const [, , , mejor, dec] = MD[k]; const d = u[k] - x[k];
+    if (!mejor || otroModo || Math.abs(d) < 10 ** -dec / 2) return `<td class="dl eq">${val(x, k)}</td>`;
+    const bien = (mejor === 'up') === (d > 0);
+    return `<td class="dl ${bien ? 'up' : 'down'}" title="${bien ? 'Has mejorado' : 'Has empeorado'} desde esa fecha">${val(x, k)}</td>`;
+  };
+  const cruza = cols.filter(([, , c]) => c).map(([, x]) => fechaCorta(x.fecha));
+  return `<div class="gcard"><h5>Todas las métricas</h5><table class="mcomp"><thead><tr><th scope="col">Métrica</th>${[['Última', u], ...cols].map(([t, x]) => `<th scope="col">${t}<b>${fechaCorta(x.fecha)}</b></th>`).join('')}</tr></thead>
+    <tbody>${M.METRICAS.filter(([k]) => u[k] != null).map(([k, n, un]) => `<tr><th scope="row">${n}${un ? ` <small>${un}</small>` : ''}</th><td>${val(u, k)}</td>${cols.map(([, x, c]) => celda(k, x, c)).join('')}</tr>`).join('')}</tbody></table>
+    ${cols.length ? '<p class="hint"><span class="dl up">Verde</span>: desde esa fecha has mejorado. <span class="dl down">Rojo</span>: has empeorado. <span class="dl eq">Gris</span>: igual o sin comparar.</p>' : ''}
+    ${cruza.length ? `<p class="hint">La del ${cruza.join(' y la del ')} va en gris porque la báscula cambió de modo después y sus valores no son comparables, salvo peso e IMC.</p>` : ''}</div>`;
+}
 function medidasBlock() {
   if (!S.settings.servidor || !S.settings.token) return '<p class="hint">Configura el servidor de la oficina en Ajustes para guardar aquí tus mediciones de la báscula.</p>';
   const ser = M.serie(); const u = ser.at(-1); const prev = ser.at(-2);
@@ -372,7 +392,7 @@ function medidasBlock() {
     <div class="freq" role="group" aria-label="Periodo">${[[30, '1 mes'], [90, '3 meses'], [365, '1 año'], [0, 'Todo']].map(([d, l]) => `<button data-mr="${d}" aria-pressed="${d === medRango}">${l}</button>`).join('')}</div>
     ${lineChart(pts, medMet)}</div>`;
   // Todas las métricas
-  const tabla = `<div class="gcard"><h5>Todas las métricas <small>vs anterior · vs hace un mes</small></h5><ul class="mt">${M.METRICAS.filter(([k]) => u[k] != null).map(([k, n, un, , dec]) => `<li><span>${n}</span><b>${G.fmt(u[k], dec)}<small> ${un}</small></b>${delta(k, u, prev) || '<em class="dl eq">—</em>'}${delta(k, u, hace30) || '<em class="dl eq">—</em>'}</li>`).join('')}</ul></div>`;
+  const tabla = tablaMetricas(ser, u, prev, hace30);
   const hist = `<details class="gcard"><summary><b>Historial</b><span>${ser.length} mediciones</span></summary><ul class="mhist">${[...ser].reverse().slice(0, 60).map((x) => `<li><span>${fechaCorta(x.fecha)}</span><b>${x.peso != null ? `${G.fmt(x.peso)} kg` : '—'}</b><em>${x.grasa != null ? `${G.fmt(x.grasa)} %` : ''}</em><button class="del" data-mdel="${esc(x.fecha)}" aria-label="Borrar la medición del ${fechaCorta(x.fecha)}">${medDel === x.fecha ? '¿Seguro?' : '×'}</button></li>`).join('')}</ul></details>`;
   return `<div class="gym">${hero}${kpis}${evo}${tabla}${hist}${imp}${pie}</div>`;
 }
