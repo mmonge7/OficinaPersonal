@@ -522,7 +522,7 @@ document.addEventListener('click', async (e) => {
   }
   if (b.id === 'mImp') {
     try {
-      const f = $('mFile').files[0]; const txt = f ? await f.text() : $('mTxt').value;
+      const f = $('mFile').files[0]; const txt = f ? await M.leerArchivo(f) : $('mTxt').value;
       const lista = M.parsear(txt); b.disabled = true; b.textContent = 'Importando…';
       const j = await M.enviar(lista); medMsg = ''; toast(`${j.dias} ${j.dias === 1 ? 'medición importada' : 'mediciones importadas'}`);
     } catch (err) { medMsg = `No se pudo importar: ${err.message}`; }
